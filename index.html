@@ -428,6 +428,8 @@
       transition: opacity .14s ease, visibility .14s ease; overflow-y: auto;
     }
     .overlay.show { opacity: 1; visibility: visible; pointer-events: auto; }
+    /* Keep the top navigation bar visible and clickable while Options/Login dialogs are open. */
+    #options-overlay, #login-overlay { top: 56px; padding-top: 26px; }
 
     /* Pause — native Quaver pause menu (pause-background.png + 3 image buttons) */
     #pause-overlay {
@@ -4453,6 +4455,8 @@
 
     function showScreen(name) {
       if (!['home', 'maps', 'skins'].includes(name)) return;
+      if (state.optionsOpen) closeOptions();
+      if (state.loginOpen) closeLoginDialog();
       if (state.screen === 'game') hideGameOverlays();
       if (state.screen === 'maps' && name !== 'maps') stopPreview();
       state.screen = name;
@@ -4525,6 +4529,7 @@
     }
 
     function openLoginDialog() {
+      if (state.optionsOpen) closeOptions();
       const body = $('#login-body');
       const actions = $('#login-actions');
       if (!body || !actions) return;
@@ -6291,6 +6296,7 @@
     }
 
     function openOptions() {
+      if (state.loginOpen) closeLoginDialog();
       state.optionsOpen = true;
       state.optionsIndex = 0;
       state.keybindCapture = null;
