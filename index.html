@@ -151,23 +151,26 @@
     .native-btn.small { height: 28px; padding: 0 11px; font-size: 10.5px; }
 
     .action-bar {
-      flex: 0 0 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: #161616; border-top: 1px solid rgba(0, 229, 255, .85); padding: 0 10px; z-index: 6;
+      flex: 0 0 56px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #161616; border-top: 1px solid rgba(0, 229, 255, .85); padding: 0 12px; z-index: 6;
     }
-    .action-left, .action-right { display: flex; align-items: center; gap: 2px; min-width: 0; }
+    .action-left, .action-right { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
     .action-btn {
-      display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 15px;
-      background: transparent; border: 0; color: #e0e0e0; font-size: 11.5px; font-weight: 700;
-      letter-spacing: .045em; text-transform: uppercase; cursor: pointer; text-decoration: none; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 9px; height: 100%; padding: 0 16px;
+      background: transparent; border: 0; color: #f0f0f0; font-size: 13px; font-weight: 600;
+      letter-spacing: .025em; text-transform: uppercase; cursor: pointer; text-decoration: none; white-space: nowrap;
+      transition: background .12s, color .12s, opacity .12s;
     }
     .action-btn:hover { background: #242424; color: #fff; }
-    .action-btn img { width: 14px; height: 14px; object-fit: contain; }
-    .action-btn.play {
-      height: 31px; padding: 0 22px; background: var(--blue); color: #fff; border-radius: 2px; font-weight: 700;
-    }
-    .action-btn.play:hover { background: #379cff; }
-    .action-btn.play:disabled { background: #2a2a2a; color: #6e6e6e; cursor: default; }
-    .action-hint { color: #8a8a8a; font-size: 11px; margin-right: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+    .action-btn:focus-visible { outline: 1px solid var(--cyan); outline-offset: -2px; }
+    .action-btn .icon-img { width: 16px; height: 16px; object-fit: contain; filter: brightness(0) invert(1); }
+    .action-btn .icon-img.tinted { filter: none; }
+    .action-btn.play { font-weight: 700; color: #fff; }
+    .action-btn.play:hover { background: #242424; }
+    .action-btn.play:disabled { color: #666; background: transparent; cursor: default; }
+    .action-btn.play:disabled .icon-img { opacity: .35; }
+    .action-btn .spinner { width: 12px; height: 12px; flex: 0 0 12px; }
+    .action-hint { color: #8a8a8a; font-size: 11px; margin: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
 
     /* ---------------- HOME ---------------- */
     .home-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -777,13 +780,13 @@
     </div>
     <footer class="action-bar">
       <div class="action-left">
-        <button type="button" class="action-btn" data-nav="maps">MAPS</button>
-        <button type="button" class="action-btn" data-nav="skins">SKINS</button>
-        <button type="button" class="action-btn" data-home-action="options">OPTIONS</button>
+        <button type="button" class="action-btn" data-nav="maps"><img class="icon-img" id="foot-home-maps" alt=""> MAPS</button>
+        <button type="button" class="action-btn" data-nav="skins"><img class="icon-img" id="foot-home-skins" alt=""> SKINS</button>
+        <button type="button" class="action-btn" data-home-action="options"><img class="icon-img" id="foot-home-options" alt=""> OPTIONS</button>
       </div>
       <div class="action-right">
         <span class="action-hint">Drop a .qp file anywhere to add it to your library</span>
-        <button type="button" class="action-btn play" data-home-action="single">PLAY</button>
+        <button type="button" class="action-btn play" data-home-action="single"><img class="icon-img" id="foot-home-play" alt=""> PLAY</button>
       </div>
     </footer>
   </section>
@@ -869,14 +872,14 @@
     </div>
     <footer class="action-bar">
       <div class="action-left">
-        <button type="button" class="action-btn" id="btn-maps-back">◀ BACK</button>
-        <button type="button" class="action-btn" data-action="options">⚙ OPTIONS</button>
-        <button type="button" class="action-btn" id="btn-view-map">◉ VIEW MAP</button>
-        <button type="button" class="action-btn" id="btn-random">⟳ RANDOM</button>
+        <button type="button" class="action-btn" id="btn-maps-back"><img class="icon-img" id="foot-maps-back" alt=""> <span id="foot-maps-back-label">BACK</span></button>
+        <button type="button" class="action-btn" data-action="options"><img class="icon-img" id="foot-maps-options" alt=""> OPTIONS</button>
+        <button type="button" class="action-btn" id="btn-view-map"><img class="icon-img" id="foot-view-map" alt=""> VIEW MAP</button>
       </div>
       <div class="action-right">
+        <button type="button" class="action-btn" id="btn-random"><img class="icon-img" id="foot-random" alt=""> RANDOM</button>
         <span class="action-hint" id="maps-play-hint">Select a mapset</span>
-        <button type="button" class="action-btn play" id="btn-play">▶ PLAY</button>
+        <button type="button" class="action-btn play" id="btn-play"><img class="icon-img" src="https://cdn.jsdelivr.net/gh/Quaver/Quaver.Resources@master/Quaver.Resources/Textures/FontAwesome/fa-play-button.png" alt=""> PLAY</button>
       </div>
     </footer>
   </section>
@@ -905,8 +908,8 @@
     </div>
     <footer class="action-bar">
       <div class="action-left">
-        <button type="button" class="action-btn" data-nav="home">◀ BACK</button>
-        <button type="button" class="action-btn" data-action="options">⚙ OPTIONS</button>
+        <button type="button" class="action-btn" data-nav="home"><img class="icon-img" id="foot-skins-back" alt=""> BACK</button>
+        <button type="button" class="action-btn" data-action="options"><img class="icon-img" id="foot-skins-options" alt=""> OPTIONS</button>
       </div>
       <div class="action-right">
         <span class="action-hint" id="skins-storage-note">Official skins from Quaver.Resources · community skins from GitHub / Steam Workshop</span>
@@ -4166,7 +4169,8 @@
       home: 'fa-home', maps: 'fa-cloud-storage-download', skins: 'fa-tint-drop', single: 'fa-gamepad-console',
       download: 'fa-download-to-storage-drive', options: 'fa-settings', source: 'fa-github-character',
       search: 'fa-magnifying-glass', play: 'fa-play-button', pause: 'fa-pause-symbol', refresh: 'fa-refresh-arrow',
-      external: 'fa-external-link-square-with-an-arrow-in-right-diagonal', close: 'fa-times', upload: 'fa-upload'
+      external: 'fa-external-link-square-with-an-arrow-in-right-diagonal', close: 'fa-times', upload: 'fa-upload',
+      back: 'fa-chevron-pointing-to-the-left', viewMap: 'fa-eye-open', random: 'fa-exchange-arrows'
     };
 
     const state = {
@@ -4210,6 +4214,7 @@
     const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
     const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
     const faUrl = name => FA(name);
+    const iconTag = (name, cls = 'icon-img') => `<img class="${cls}" src="${faUrl(name)}" alt="">`;
     const resUrl = path => RES_CDN + path;
 
     function setImg(id, name) {
@@ -5144,7 +5149,7 @@
         </div>
         <p class="mp-desc">${escapeHtml(desc)}</p>
         <div class="mp-actions">
-          <button type="button" class="native-btn small" id="btn-preview">▶ PLAY PREVIEW</button>
+          <button type="button" class="native-btn small" id="btn-preview">${iconTag(ICONS.play)} PLAY PREVIEW</button>
           <span class="mp-avail ${av.kind === 'site' ? 'warn' : ''}" id="map-avail">${availabilityHtml(av)}</span>
         </div>`;
       updatePreviewButton();
@@ -5164,21 +5169,21 @@
       const chart = getSelectedChart(entry);
       if (!btn || !hint) return;
       if (!entry || !chart) {
-        btn.disabled = true; btn.textContent = '▶ PLAY'; hint.textContent = 'Select a mapset'; return;
+        btn.disabled = true; btn.innerHTML = `${iconTag(ICONS.play)} PLAY`; hint.textContent = 'Select a mapset'; return;
       }
       const av = availabilityOf(entry);
       if (av.kind === 'checking') {
-        btn.disabled = true; btn.textContent = 'CHECKING…'; hint.textContent = 'Checking public map packs'; return;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> CHECKING…'; hint.textContent = 'Checking public map packs'; return;
       }
       if (av.kind === 'site') {
-        btn.disabled = false; btn.textContent = 'OPEN SITE ↗';
+        btn.disabled = false; btn.innerHTML = `${iconTag(ICONS.external)} OPEN SITE`;
         hint.textContent = PackIndex.getStatus().status === 'failed'
           ? 'Direct downloads unavailable without the pack proxy · opens quavergame.com'
           : 'Not in public packs · opens quavergame.com (Steam login required there)';
         return;
       }
       btn.disabled = false;
-      btn.textContent = '▶ PLAY';
+      btn.innerHTML = `${iconTag(ICONS.play)} PLAY`;
       if (state.maps.view === 'mapsets') {
         hint.textContent = `${modeLabel(chart.laneCount)} ${chart.diffName} · Enter to choose difficulty`;
       } else if (av.kind === 'official') hint.textContent = `${formatBytes(entry.official.sizeBytes)} download · ${modeLabel(chart.laneCount)} ${chart.diffName}`;
@@ -5331,8 +5336,8 @@
     function updateFooterButtons() {
       const viewBtn = $('#btn-view-map');
       if (viewBtn) viewBtn.classList.toggle('active', Boolean(state.maps.previewPanel));
-      const backBtn = $('#btn-maps-back');
-      if (backBtn) backBtn.textContent = state.maps.view === 'difficulties' ? '◀ MAPS' : '◀ BACK';
+      const backLabel = $('#foot-maps-back-label');
+      if (backLabel) backLabel.textContent = state.maps.view === 'difficulties' ? 'MAPS' : 'BACK';
     }
 
     function togglePreviewPanel() {
@@ -5428,7 +5433,7 @@
       if (!btn) return;
       const isPreview = Boolean(entry && entry.source !== 'local' && state.maps.previewId === entry.id && !previewAudio.paused);
       btn.disabled = !entry || entry.source === 'local';
-      btn.innerHTML = `<img class="icon-img" id="preview-icon" src="${faUrl(isPreview ? ICONS.pause : ICONS.play)}" alt=""> ${isPreview ? 'STOP PREVIEW' : 'PLAY PREVIEW'}`;
+      btn.innerHTML = `${iconTag(isPreview ? ICONS.pause : ICONS.play)} ${isPreview ? 'STOP PREVIEW' : 'PLAY PREVIEW'}`;
     }
 
     function onEnterMaps() {
@@ -5920,11 +5925,11 @@
 
       <footer class="rs-footer">
         <div class="rs-footer-left">
-          <button type="button" class="action-btn" id="btn-res-select">◀ BACK</button>
-          <button type="button" class="action-btn" id="btn-res-options">⚙ OPTIONS</button>
+          <button type="button" class="action-btn" id="btn-res-select">${iconTag(ICONS.back)} BACK</button>
+          <button type="button" class="action-btn" id="btn-res-options">${iconTag(ICONS.options)} OPTIONS</button>
         </div>
         <div class="rs-footer-right">
-          <button type="button" class="action-btn play-retry" id="btn-res-retry">▶ RETRY MAP</button>
+          <button type="button" class="action-btn play-retry" id="btn-res-retry">${iconTag(ICONS.play)} RETRY MAP</button>
         </div>
       </footer>`;
     }
@@ -6982,6 +6987,16 @@
       setImg('maps-search-icon', ICONS.search);
       setImg('options-close-icon', ICONS.close);
       setImg('login-close-icon', ICONS.close);
+      setImg('foot-home-maps', ICONS.maps);
+      setImg('foot-home-skins', ICONS.skins);
+      setImg('foot-home-options', ICONS.options);
+      setImg('foot-home-play', ICONS.play);
+      setImg('foot-maps-back', ICONS.back);
+      setImg('foot-maps-options', ICONS.options);
+      setImg('foot-view-map', ICONS.viewMap);
+      setImg('foot-random', ICONS.random);
+      setImg('foot-skins-back', ICONS.back);
+      setImg('foot-skins-options', ICONS.options);
       const pauseImg = (id, file) => { const el = document.getElementById(id); if (el) el.src = SKIN_TEX(`Shared/Pause/${file}`); };
       pauseImg('pause-img-continue', 'pause-continue.png');
       pauseImg('pause-img-retry', 'pause-retry.png');
