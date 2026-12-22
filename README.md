@@ -33,11 +33,13 @@ O script monta um build temporário com `index.html`, `cloudflare/worker.mjs` e 
   - **Lista à direita**: rows com banner no estilo nativo (a row selecionada expande ~50 px com easing, banner acende, hover overlay, scroll suave OutQuint). Clicar numa row (ou `Enter`) seleciona; clicar de novo / `Enter` de novo desliza para o painel de **dificuldades** (transição de 450 ms), com rating colorido, notas, LNs, BPM, duração, NPS e selo de disponibilidade. Clicar na dificuldade selecionada / `Enter` inicia o mapa; `Esc` volta.
   - **Painel esquerdo**: `LEADERBOARD` com o ranking **Global real** da API do Quaver para o chart selecionado (top 12: grade, avatar, país, score, accuracy, rating) e `PERSONAL BEST` com o melhor score local salvo no navegador. O botão `VIEW MAP` alterna para o painel de prévia do mapa (banner, descrição, mapper, disponibilidade e controls de preview).
   - **Preview automático em loop**: ao clicar/selecionar qualquer música, o preview de áudio oficial toca sozinho em loop (com troca suave ao mudar de mapa) e para ao sair do song select ou iniciar o jogo. O botão `PLAY PREVIEW`/`STOP PREVIEW` pausa/retoma manualmente.
+  - **Type-to-search**: começar a digitar em qualquer lugar do song select já foca a busca e pesquisa automaticamente; `/` foca a busca. `Load more` acrescenta apenas as novas linhas, sem repetir a animação de entrada.
   - **Oficiais**: 11 mapsets padrão do Quaver (4K/7K, 8 dificuldades cada), com download automático do `Quaver.Resources` (jsDelivr/raw).
   - **Comunidade**: catálogo ao vivo da API v2 oficial (`api.quavergame.com`), com busca, filtro 4K/7K, origem, ordenação (mais jogados, recentes, antigos, A–Z) e scroll infinito.
   - **Biblioteca local**: qualquer `.qp` arrastado para a janela entra na lista e toca na hora (sem botão de upload).
-- **SKINS** — seção com abas **Official noteskins** (**Bar** padrão embutido, **Arrow** e **Circle**, baixadas do `Quaver.Resources`) e **Community skins** (**Quixotic**, **Log-Skin** e **mach2**, carregadas dos repositórios GitHub dos autores, com links para as páginas originais na Steam Workshop). Tudo é cacheado no `localStorage`, aplicado imediatamente no gameplay, com preview 4K/7K e fallback procedural se o download falhar.
-- **OPTIONS** — velocidade de scroll de **10 a 100** (padrão **25**), offset de áudio, volume, auto-pausa ao perder foco, além de remapeamento de teclas por modo (com detecção de duplicatas e restaurar padrão).
+- **SKINS** — seção com abas **Official noteskins** (**Circle** padrão — círculos ciano nas faixas externas e brancos nas duas faixas do meio no 4K —, **Bar** e **Arrow**, baixadas do `Quaver.Resources`) e **Community skins** (**Quixotic**, **Log-Skin** e **mach2**, carregadas dos repositórios GitHub dos autores, com links para as páginas originais na Steam Workshop). Tudo é cacheado no `localStorage`, aplicado imediatamente no gameplay, com preview 4K/7K e fallback procedural se o download falhar.
+- **OPTIONS** — velocidade de scroll de **10 a 100** (padrão **25**), offset de áudio, volume, auto-pausa ao perder foco, além de remapeamento de teclas por modo (com detecção de duplicatas e restaurar padrão). Navegação por teclado: `↑`/`↓` escolhem o slider, `←`/`→` ajustam o valor (o mouse/drag também funciona), `Esc` fecha.
+- **RESULTS** — tela de resultados **Overview** no layout nativo do Quaver: header com banner do mapa, avatar, música/dificuldade/mapper, grade grande e abas; linha de metadados; painel de score (Max Combo, Accuracy, Performance Rating, Ranked Accuracy, Ratio); gráfico de julgamentos com barras e contadores animados (1 s, OutQuint); estatísticas (Mine Miss, Mean, Std. Dev); seletor de gráfico **Deviance / Accuracy / Health / Rating** desenhado em canvas com as mesmas cores, gridlines e áreas do cliente nativo; e footer com `BACK`, `OPTIONS` e `RETRY MAP`.
 
 ## Download dos mapas da comunidade
 
@@ -62,11 +64,15 @@ Ao publicar em hospedagem estática (ex.: Cloudflare Pages), replique `/api/pack
 | 4K | `D` `F` `J` `K` |
 | 7K | `S` `D` `F` `Space` `J` `K` `L` |
 
-**Song select:** `↑`/`↓` (ou `←`/`→`) navegam, `Enter` abre as dificuldades / inicia a selecionada, `Esc` volta um nível (dificuldades → mapsets → preview → home), `/` foca a busca, `VIEW MAP` alterna a prévia.
+**Home:** `↑`/`↓` (ou `←`/`→`) escolhem `SINGLE PLAYER`, `DOWNLOAD SONGS`, `SKINS`, `OPTIONS` ou `SOURCE CODE`; `Enter` ativa.
+
+**Song select:** `↑`/`↓` (ou `←`/`→`) navegam, `Enter` abre as dificuldades / inicia a selecionada, `Esc` volta um nível (dificuldades → mapsets → preview → home), começar a digitar em qualquer lugar pesquisa na hora (ou `/` foca a busca), `VIEW MAP` alterna a prévia.
 
 **Jogo:** `Esc` pausa/retoma. O menu de pausa é o nativo do Quaver (`pause-background.png` + botões `CONTINUE` / `RETRY` / `BACK`): `↑`/`↓` escolhem, `Enter` confirma, `Esc` continua, `` ` `` (Backquote) reinicia. Hover do mouse também seleciona e clica.
 
-Na tela de resultados: jogar de novo, trocar dificuldade ou voltar.
+**Options:** `↑`/`↓` mudam o slider selecionado, `←`/`→` ajustam o valor, `Esc` fecha.
+
+**Resultados:** `Enter` joga de novo (Retry), `Esc` volta ao song select; o dropdown `Graph:` alterna entre os quatro gráficos.
 
 Tudo (velocidade, offset, volume, skin, teclas, auto-pausa e melhores scores locais) fica salvo no `localStorage`.
 
