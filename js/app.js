@@ -371,6 +371,7 @@ const App = (() => {
     if (resultsView.raf) { cancelAnimationFrame(resultsView.raf); resultsView.raf = 0; }
     document.body.classList.remove('results-open');
     resultsView.snapshot = null;
+    setMobilePauseVisible(true);
   }
 
   function updateHomeStats() {
@@ -1590,18 +1591,25 @@ const App = (() => {
     else quitToMaps();
   }
 
+  function setMobilePauseVisible(visible) {
+    const btn = $('#btn-mobile-pause');
+    if (btn) btn.style.visibility = visible ? '' : 'hidden';
+  }
+
   function hidePauseOverlay() {
     const overlay = $('#pause-overlay');
     if (!overlay) return;
     overlay.classList.remove('show');
     overlay.inert = true;
     overlay.setAttribute('aria-hidden', 'true');
+    setMobilePauseVisible(true);
   }
 
   function pauseGame() {
     if (!Game.pause()) return;
     state.pauseSelected = 0;
     updatePauseSelection();
+    setMobilePauseVisible(false);
     const overlay = $('#pause-overlay');
     if (overlay) {
       overlay.inert = false;
@@ -2120,6 +2128,7 @@ const App = (() => {
     const overlay = $('#results-overlay');
     overlay.classList.add('show');
     document.body.classList.add('results-open');
+    setMobilePauseVisible(false);
     setupResults(s);
   }
 
@@ -3164,6 +3173,14 @@ const App = (() => {
       }
     });
 
+    // Mobile pause button
+    const mobilePauseBtn = $('#btn-mobile-pause');
+    if (mobilePauseBtn) {
+      mobilePauseBtn.addEventListener('click', () => {
+        if (state.screen === 'game' && Game.getPhase() === 'playing' && !state.loading) pauseGame();
+      });
+    }
+
     // Game overlays — native pause menu (hover selects, click activates)
     $$('#pause-buttons .pause-native-btn').forEach((btn, i) => {
       btn.addEventListener('mouseenter', () => {
@@ -3327,6 +3344,7 @@ const App = (() => {
     setImg('mp-icon-prev', ICONS.prev);
     setImg('mp-icon-toggle', ICONS.play);
     setImg('mp-icon-next', ICONS.next);
+    setImg('mobile-pause-icon', ICONS.pause);
     setImg('hi-single', ICONS.single);
     setImg('hi-download', ICONS.download);
     setImg('hi-skins', ICONS.skins);

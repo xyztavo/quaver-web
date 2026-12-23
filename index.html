@@ -60,7 +60,7 @@
       <aside class="home-side">
         <div class="home-tip">
           <span class="tip-title">Tip</span>
-          <p id="home-tip-text">Press ESC while playing to pause. You can change scroll speed, audio offset, volume and key bindings in OPTIONS.</p>
+          <p id="home-tip-text">Press ESC (or the pause button on touch screens) while playing to pause. You can change scroll speed, audio offset, volume and key bindings in OPTIONS.</p>
         </div>
         <div class="home-news">
           <h3>Quaver Web</h3>
@@ -270,6 +270,7 @@
   <!-- ============ GAME ============ -->
   <section class="screen" id="screen-game" aria-label="Gameplay">
     <canvas id="game-canvas"></canvas>
+    <button type="button" class="mobile-pause-btn" id="btn-mobile-pause" aria-label="Pause"><img class="icon-img" id="mobile-pause-icon" alt=""></button>
     <div class="overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-label="Pause menu" inert aria-hidden="true">
       <div class="pause-native-bg"></div>
       <div class="pause-native-buttons" id="pause-buttons">

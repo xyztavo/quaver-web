@@ -86,6 +86,8 @@ Quaver's public API does not allow downloading other people's `.qp` files withou
 
 **Gameplay:** `Esc` pauses/resumes. The pause menu uses the native Quaver assets (`pause-background.png` + `CONTINUE` / `RETRY` / `BACK` buttons): `↑`/`↓` choose, `Enter` confirms, `Esc` continues, `` ` `` restarts. Results: `Enter` retries, `Esc` returns to song select; the graph selector switches between the four result graphs.
 
+**Touch / mobile:** tap (or hold, for long notes) the lanes directly on the playfield to hit notes — multi-touch is supported, so several lanes can be held or tapped at once. The lane area spans the playfield height. A pause button appears at the top center during gameplay on touch devices; the pause overlay buttons (`CONTINUE`, `RETRY`, `BACK`) are tappable. On phones the layout becomes an app-style fixed shell: footer controls stay pinned at the bottom, the top bar and MAPS filters are compact, the leaderboard panel is hidden, the Jukebox stacks Now Playing above the queue, Options sliders span full width, and Results stacks the score panel and graphs vertically while remaining scrollable.
+
 Settings (speed, offset, volume, skin, keys, local best scores, jukebox last track/shuffle) are saved in `localStorage`.
 
 ## Rules and engine
@@ -95,7 +97,7 @@ Settings (speed, offset, volume, skin, keys, local best scores, jukebox last tra
 - **Score / accuracy:** Quaver's `ScoreProcessorKeys` formulas (max score 1,000,000 with combo multiplier; accuracy weights 100 / 98.25 / 65 / 25 / −100 / −50, floored at 0%).
 - **Rendering:** centered 4K/7K playfield, downscroll, notes and LN heads/tails, receptors with the active skin's textures, dimmed background, native HUD (score, rating, grade, accuracy, KPS, combo, judgement, health bar, elapsed/remaining time).
 - **Hitsound:** native `sound-hit.wav` from `Quaver.Resources`, played very quietly (gain 0.08) on each successful hit; misses and LN releases are silent.
-- **Performance:** steady 60 FPS (tested at 1440×900 DPR 1/2 and 1920×1080).
+- **Performance:** steady 60 FPS (tested at 1440×900 DPR 1/2 and 1920×1080). Rendering uses cached per-lane skin sprites, cached lane-glow gradients, a note render cursor for dense maps, lightweight particles, and adaptive render resolution: if the device is consistently dropping frames with a lot of notes on screen, the canvas backing resolution lowers automatically (CSS size unchanged) up to 0.6× to hold 60 FPS.
 
 ## Project structure
 

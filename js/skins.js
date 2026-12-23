@@ -260,6 +260,15 @@ const Skins = (() => {
       return LANE_COLORS[mode] ? LANE_COLORS[mode][lane % LANE_COLORS[mode].length] : '#f1f5f9';
     }
 
+    // Cache per-lane draw results so the render loop does zero allocations / map lookups per note.
+    const drawCache = new Map();
+    const cached = (key, fn) => {
+      if (drawCache.has(key)) return drawCache.get(key);
+      const value = fn();
+      drawCache.set(key, value);
+      return value;
+    };
+
     return {
       id,
       def,
@@ -269,64 +278,71 @@ const Skins = (() => {
       mode: 4,
       laneColor,
       hasMode(mode) {
-        if (style === 'arrow') return images.has(`${mode}:sheet`);
-        return images.has(`${mode}:note:1`);
+        return cached(`has:${mode}`, () => style === 'arrow' ? images.has(`${mode}:sheet`) : images.has(`${mode}:note:1`));
       },
       note(mode, lane) {
-        const i = lane + 1;
-        if (style === 'arrow') {
-          const sheet = images.get(`${mode}:sheet`);
-          if (!sheet) return null;
-          const st = ARROW_STYLE[mode];
-          return {
-            type: 'sheet', img: sheet, row: st.rows[lane], rows: 9,
-            rotation: st.rotations[lane] * Math.PI / 180
-          };
-        }
-        if (style === 'circle') {
-          const base = images.get(`${mode}:note:${i}`) || images.get(`${mode}:note:1`);
-          if (!base) return null;
-          return { type: 'image', img: tint(base, laneColor(mode, lane), `${mode}:note:${i}:${laneColor(mode, lane)}`) };
-        }
-        const img = custom ? pick(mode, 'note', lane, mode) : images.get(`${mode}:note:${i}`);
-        if (!img) return null;
-        return { type: 'image', img };
+        return cached(`note:${mode}:${lane}`, () => {
+          const i = lane + 1;
+          if (style === 'arrow') {
+            const sheet = images.get(`${mode}:sheet`);
+            if (!sheet) return null;
+            const st = ARROW_STYLE[mode];
+            return {
+              type: 'sheet', img: sheet, row: st.rows[lane], rows: 9,
+              rotation: st.rotations[lane] * Math.PI / 180
+            };
+          }
+          if (style === 'circle') {
+            const base = images.get(`${mode}:note:${i}`) || images.get(`${mode}:note:1`);
+            if (!base) return null;
+            return { type: 'image', img: tint(base, laneColor(mode, lane), `${mode}:note:${i}:${laneColor(mode, lane)}`) };
+          }
+          const img = custom ? pick(mode, 'note', lane, mode) : images.get(`${mode}:note:${i}`);
+          if (!img) return null;
+          return { type: 'image', img };
+        });
       },
       body(mode, lane) {
-        if (style === 'arrow') {
-          const img = images.get(`${mode}:body:1`);
-          return img ? tint(img, ARROW_STYLE[mode].colors[lane], `${mode}:body:1:${lane}`) : null;
-        }
-        if (style === 'circle') {
-          // Use the grayscale lane-1 hold body as a mask so every lane keeps the shading of the skin.
-          const base = images.get(`${mode}:body:1`) || images.get(`${mode}:body:${lane + 1}`);
-          return colorize(base, laneColor(mode, lane), `${mode}:body:circle`);
-        }
-        if (custom) return pick(mode, 'body', lane, 2);
-        return images.get(`${mode}:body:${lane + 1}`) || null;
+        return cached(`body:${mode}:${lane}`, () => {
+          if (style === 'arrow') {
+            const img = images.get(`${mode}:body:1`);
+            return img ? tint(img, ARROW_STYLE[mode].colors[lane], `${mode}:body:1:${lane}`) : null;
+          }
+          if (style === 'circle') {
+            // Use the grayscale lane-1 hold body as a mask so every lane keeps the shading of the skin.
+            const base = images.get(`${mode}:body:1`) || images.get(`${mode}:body:${lane + 1}`);
+            return colorize(base, laneColor(mode, lane), `${mode}:body:circle`);
+          }
+          if (custom) return pick(mode, 'body', lane, 2);
+          return images.get(`${mode}:body:${lane + 1}`) || null;
+        });
       },
       tail(mode, lane) {
-        if (style === 'arrow') {
-          const img = images.get(`${mode}:end:1`);
-          return img ? tint(img, ARROW_STYLE[mode].colors[lane], `${mode}:end:1:${lane}`) : null;
-        }
-        if (style === 'circle') {
-          const base = images.get(`${mode}:end:1`) || images.get(`${mode}:end:${lane + 1}`);
-          return colorize(base, laneColor(mode, lane), `${mode}:end:circle`);
-        }
-        if (custom) return pick(mode, 'end', lane, 2);
-        return images.get(`${mode}:end:${lane + 1}`) || null;
+        return cached(`tail:${mode}:${lane}`, () => {
+          if (style === 'arrow') {
+            const img = images.get(`${mode}:end:1`);
+            return img ? tint(img, ARROW_STYLE[mode].colors[lane], `${mode}:end:1:${lane}`) : null;
+          }
+          if (style === 'circle') {
+            const base = images.get(`${mode}:end:1`) || images.get(`${mode}:end:${lane + 1}`);
+            return colorize(base, laneColor(mode, lane), `${mode}:end:circle`);
+          }
+          if (custom) return pick(mode, 'end', lane, 2);
+          return images.get(`${mode}:end:${lane + 1}`) || null;
+        });
       },
       receptor(mode, lane, pressed) {
-        if (style === 'circle') {
-          const up = images.get(`${mode}:recUp:${lane + 1}`) || images.get(`${mode}:recUp:1`);
-          if (!up) return null;
-          if (pressed) return tint(up, laneColor(mode, lane), `${mode}:recDown:${lane + 1}:${laneColor(mode, lane)}`);
-          return up;
-        }
-        const kind = pressed ? 'recDown' : 'recUp';
-        if (custom) return pick(mode, kind, lane, mode);
-        return images.get(`${mode}:${kind}:${lane + 1}`) || null;
+        return cached(`rec:${mode}:${lane}:${pressed ? 1 : 0}`, () => {
+          if (style === 'circle') {
+            const up = images.get(`${mode}:recUp:${lane + 1}`) || images.get(`${mode}:recUp:1`);
+            if (!up) return null;
+            if (pressed) return tint(up, laneColor(mode, lane), `${mode}:recDown:${lane + 1}:${laneColor(mode, lane)}`);
+            return up;
+          }
+          const kind = pressed ? 'recDown' : 'recUp';
+          if (custom) return pick(mode, kind, lane, mode);
+          return images.get(`${mode}:${kind}:${lane + 1}`) || null;
+        });
       }
     };
   }
