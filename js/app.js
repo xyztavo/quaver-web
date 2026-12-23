@@ -1514,15 +1514,15 @@ const App = (() => {
   // ------------------------------------------------------------
 
   async function importLocalFile(file) {
-    if (!file || state.loading) return;
+    if (!file || state.loading) return null;
     const name = file.name || 'mapset.qp';
     if (!/\.(qp|zip)$/i.test(name)) {
       UI.toast('Unsupported file. Drop a Quaver .qp mapset.', 'error', 4200);
-      return;
+      return null;
     }
     if (file.size > 220 * 1024 * 1024) {
       UI.toast('This file is larger than 220 MB — too large to open in the browser.', 'error', 4500);
-      return;
+      return null;
     }
     state.loading = true;
     stopPreview();
@@ -1537,7 +1537,7 @@ const App = (() => {
     } catch (err) {
       state.loading = false;
       UI.showLoadingError('Could not import the .qp', err && err.userMessage ? err.userMessage : 'The file could not be read.');
-      return;
+      return null;
     }
     const uid = `local:${Date.now().toString(36)}_${++state.localCounter}`;
     const entry = {
@@ -1565,6 +1565,56 @@ const App = (() => {
     if (state.maps.previewPanel) renderPreviewPanel();
     previewForSelection();
     UI.toast(`Added "${entry.title}" (${entry.charts.length} ${entry.charts.length === 1 ? 'difficulty' : 'difficulties'}) to your library.`, 'success', 3200);
+    return entry;
+  }
+
+  // ------------------------------------------------------------
+  // Chartools hand-off: receive a generated .qp via postMessage and
+  // import it into the local library (no download needed).
+  // ------------------------------------------------------------
+
+  function isChartoolsOrigin(origin) {
+    if (origin === 'https://chartools.gustavocluna81.workers.dev') return true;
+    if (origin === 'https://chartools.lunai.monster') return true;
+    return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin || '');
+  }
+
+  function initChartoolsIntegration() {
+    window.addEventListener('message', async event => {
+      if (!isChartoolsOrigin(event.origin)) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      const reply = payload => {
+        try {
+          if (event.source && event.source.postMessage) event.source.postMessage(payload, event.origin);
+        } catch (e) { /* opener window gone */ }
+      };
+      if (data.type === 'chartools:ping') {
+        reply({ type: 'chartools:ready', app: 'quaver-web' });
+        return;
+      }
+      if (data.type !== 'chartools:import-qp') return;
+      const buffer = data.buffer;
+      if (!(buffer instanceof ArrayBuffer) || !buffer.byteLength) {
+        reply({ type: 'chartools:import-result', ok: false, error: 'empty_buffer' });
+        return;
+      }
+      const filename = typeof data.filename === 'string' && data.filename.trim() ? data.filename.trim() : 'chartools.qp';
+      let entry = null;
+      try {
+        entry = await importLocalFile(new File([buffer], filename, { type: 'application/octet-stream' }));
+      } catch (err) {
+        console.warn('[QuaverWeb] Chartools import failed:', err);
+        entry = null;
+      }
+      reply({
+        type: 'chartools:import-result',
+        ok: Boolean(entry),
+        title: entry ? entry.title : '',
+        charts: entry ? entry.charts.length : 0,
+        error: entry ? '' : 'import_failed'
+      });
+    });
   }
 
   // ------------------------------------------------------------
@@ -3384,6 +3434,8 @@ const App = (() => {
     Skins.ensure(settings.skin).then(() => {
       if (state.screen === 'skins') { renderSkinsList(); renderSkinPreviewPanel(); }
     }).catch(() => { /* procedural fallback will be used */ });
+
+    initChartoolsIntegration();
   }
 
   // Called by the game engine when a run finishes
