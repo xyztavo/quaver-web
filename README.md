@@ -39,11 +39,12 @@ The script stages a temporary build containing `index.html`, `cloudflare/worker.
   - **Community maps:** live Quaver v2 API catalogue (`api.quavergame.com`) with search, 4K/7K filter, source filter, sort options (most played, newest, oldest, A–Z) and infinite scroll.
   - **Local library:** drop any `.qp` file anywhere in the window to add it to the list and play it immediately.
   - **Type-to-search:** just start typing while on MAPS to focus the search box and search automatically; `/` focuses it too. `Load more` only appends new rows, without replaying the entrance animation.
-- **JUKEBOX** — auto-playing preview jukebox:
-  - Opening the tab immediately starts playing the queue (resumes the last played track if there is one, otherwise starts at track 1) and keeps advancing automatically through the queue in a loop.
+- **JUKEBOX** — auto-playing preview jukebox with a **header mini player**:
+  - **Starts playing on app launch**: as soon as the app opens, the jukebox loads the queue and starts the last played track (or track 1 on first visit). Browsers that block audible autoplay start muted and automatically unmute and play on the very first click/key press anywhere; the mini player's play button also starts it immediately.
+  - **Header mini player** on every menu screen: previous / play-pause / next controls, cover thumbnail, track title & artist, clickable progress bar and a `JUKEBOX` button that opens the full screen. It stays in sync with the full Jukebox and is also reachable from the top bar `JUKEBOX` tab.
+  - Playback continues across HOME, SKINS and JUKEBOX. It automatically pauses when entering MAPS (where the song-select preview takes over) or starting gameplay, and resumes when coming back from MAPS if it was playing before. The mini player stays visible in the results header and can be used to bring the music back.
   - Tracks are official mapsets plus the top 50 played community mapsets (deduplicated), using official audio preview clips.
-  - Now Playing panel with blurred map art background, cover, title, artist, mapper, source, progress bar (click to seek), previous/play-pause/next, shuffle and volume (synced with the Music Volume setting).
-  - Queue panel with cover thumbnails, title/artist/mapper, map length, animated equalizer on the active track, live search filter and click-to-play. Leaving the Jukebox pauses playback; returning resumes it automatically.
+  - Full Jukebox screen: Now Playing panel with blurred map art background, cover, title, artist, mapper, source, clickable progress bar, previous/play-pause/next, shuffle and volume (synced with the Music Volume setting); queue panel with cover thumbnails, title/artist/mapper, map length, animated equalizer on the active track, live search filter and click-to-play.
 - **SKINS** — **Official noteskins** (default **Circle** — cyan outer lanes and white circles in the two middle 4K lanes — plus **Bar** and **Arrow**, downloaded from `Quaver.Resources`) and **Community skins** (**Quixotic**, **Log-Skin** and **mach2**, loaded from the authors' GitHub repositories with links to their Steam Workshop pages). Everything is cached in `localStorage`, applied immediately in gameplay, with 4K/7K previews and a procedural fallback if a download fails.
 - **OPTIONS** — scroll speed from **10 to 100** (default **50**), audio offset, music volume, auto-pause on focus loss, and per-mode key rebinding (duplicate detection and reset to defaults). Keyboard navigation: `↑`/`↓` select a slider, `←`/`→` adjust its value (mouse/drag works too), `Esc` closes. Works from the HOME, MAPS, SKINS and RESULTS footers.
 - **RESULTS** — native-style Overview screen:
@@ -79,7 +80,7 @@ Quaver's public API does not allow downloading other people's `.qp` files withou
 
 **MAPS:** `↑`/`↓` (or `←`/`→`) navigate, `Enter` opens difficulties / starts the selected chart, `Esc` goes back (difficulties → mapsets → preview → home), start typing anywhere to search or press `/`.
 
-**JUKEBOX:** `Space` toggles play/pause, `←`/`→` previous/next track, `Esc` goes home. The progress bar is clickable to seek.
+**JUKEBOX:** `Space` toggles play/pause, `←`/`→` previous/next track, `Esc` goes home. The progress bar is clickable to seek. The header mini player is always available on menu screens (previous / play-pause / next, seek, click the track info or `JUKEBOX` to open the full screen).
 
 **OPTIONS:** `↑`/`↓` select a slider, `←`/`→` adjust it, `PageUp`/`PageDown` step by 5, `Esc` closes.
 

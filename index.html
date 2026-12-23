@@ -104,6 +104,53 @@
     }
     .top-link:hover { color: #fff; border-color: #363636; }
 
+    /* ---------------- Header mini player (Jukebox) ---------------- */
+    .topbar-left { flex: 0 0 auto; }
+    .topbar-right { flex: 0 0 auto; }
+    .miniplayer {
+      flex: 1 1 auto; min-width: 0; max-width: 470px; height: 38px; margin: 0 auto;
+      display: flex; align-items: center; gap: 4px; padding: 0 6px;
+      background: #131313; border: 1px solid #343434;
+      transition: border-color .15s;
+    }
+    .miniplayer:hover { border-color: #47585f; }
+    .miniplayer.playing { border-color: rgba(0, 229, 255, .42); }
+    .mp-btn {
+      width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center;
+      background: transparent; border: 0; padding: 0; cursor: pointer; opacity: .82;
+      transition: opacity .12s, background .12s;
+    }
+    .mp-btn:hover { opacity: 1; background: #242424; }
+    .mp-btn .icon-img { width: 12px; height: 12px; filter: brightness(0) invert(1); }
+    .mp-btn.mp-toggle { background: #15282e; border: 1px solid #2c4a55; }
+    .mp-btn.mp-toggle:hover { background: #1b343c; border-color: var(--cyan); }
+    .mp-btn.mp-toggle .icon-img { width: 13px; height: 13px; }
+    .mp-info {
+      flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px;
+      background: transparent; border: 0; padding: 0 4px; cursor: pointer; text-align: left; color: #ededed; font-family: inherit;
+    }
+    .mp-cover { width: 28px; height: 28px; flex: 0 0 28px; object-fit: cover; border: 1px solid #333; background: #202b33; display: none; }
+    .mp-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.18; gap: 1px; }
+    .mp-title { font-size: 11.5px; font-weight: 700; color: #f1f1f1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mp-artist { font-size: 9.5px; color: #8f8f8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mp-info:hover .mp-title { color: #fff; }
+    .mp-info:hover .mp-artist { color: var(--cyan-soft); }
+    .mp-progress { flex: 0 0 64px; width: 64px; height: 4px; background: #2c2c2c; cursor: pointer; overflow: hidden; }
+    .mp-progress i { display: block; height: 100%; width: 0; background: var(--cyan); transition: width .2s linear; }
+    .mp-open {
+      flex: 0 0 auto; height: 26px; padding: 0 8px; background: transparent; border: 1px solid #343434;
+      color: #bcbcbc; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; cursor: pointer;
+      transition: color .12s, border-color .12s, background .12s;
+    }
+    .mp-open:hover { color: #fff; border-color: var(--cyan); background: #1c2c32; }
+    @media (max-width: 1300px) {
+      .mp-progress { display: none; }
+      .mp-open { display: none; }
+    }
+    @media (max-width: 1080px) {
+      .miniplayer { display: none; }
+    }
+
     /* ---------------- Menu screens ---------------- */
     .screen { display: none; }
     .menu-screen {
@@ -790,6 +837,17 @@
         <button type="button" class="nav-btn" data-nav="jukebox"><img class="icon-img" id="nav-icon-jukebox" alt=""> JUKEBOX</button>
         <button type="button" class="nav-btn" data-nav="skins"><img class="icon-img" id="nav-icon-skins" alt=""> SKINS</button>
       </nav>
+    </div>
+    <div class="miniplayer" id="miniplayer" aria-label="Jukebox mini player">
+      <button type="button" class="mp-btn" id="mp-prev" title="Previous track" aria-label="Previous track"><img class="icon-img" id="mp-icon-prev" alt=""></button>
+      <button type="button" class="mp-btn mp-toggle" id="mp-toggle" title="Play / Pause" aria-label="Play or pause"><img class="icon-img" id="mp-icon-toggle" alt=""></button>
+      <button type="button" class="mp-btn" id="mp-next" title="Next track" aria-label="Next track"><img class="icon-img" id="mp-icon-next" alt=""></button>
+      <button type="button" class="mp-info" id="mp-open-info" title="Open Jukebox">
+        <img class="mp-cover" id="mp-cover" alt="">
+        <span class="mp-text"><span class="mp-title" id="mp-title">Jukebox</span><span class="mp-artist" id="mp-artist">Loading…</span></span>
+      </button>
+      <div class="mp-progress" id="mp-progress" title="Seek"><i id="mp-progress-fill"></i></div>
+      <button type="button" class="mp-open" id="mp-open-jukebox" title="Open Jukebox">Jukebox</button>
     </div>
     <div class="topbar-right">
       <button type="button" class="login-btn" id="btn-login" title="Sign in with Steam on quavergame.com to download maps outside the public packs">
@@ -4327,7 +4385,8 @@
     jukeboxAudio.preload = 'auto';
     const jukebox = {
       tracks: [], index: 0, current: null, loaded: false, token: 0,
-      shuffle: false, savedId: null, savedTrack: null, skipStreak: 0, autoplayWarned: false
+      shuffle: false, savedId: null, savedTrack: null, skipStreak: 0, autoplayWarned: false,
+      communityRequested: false, unlockAttached: false, blockedAutoplay: false, resumeAfterMaps: false
     };
     try {
       const saved = JSON.parse(localStorage.getItem(JB_STORE_KEY) || '{}');
@@ -4598,9 +4657,18 @@
       if (state.loginOpen) closeLoginDialog();
       if (state.screen === 'game') hideGameOverlays();
       const prevScreen = state.screen;
-      if (prevScreen === 'jukebox' && name !== 'jukebox') pauseJukebox();
       if (prevScreen === 'maps' && name !== 'maps') stopPreview();
       if (name === 'jukebox') stopPreview();
+      if (name === 'maps') {
+        // MAPS auto-plays its own preview, so pause the jukebox and remember to resume it afterwards.
+        if (jukebox.current && !jukeboxAudio.paused) jukebox.resumeAfterMaps = true;
+        pauseJukebox();
+      } else if (prevScreen === 'maps') {
+        if (jukebox.resumeAfterMaps) {
+          jukebox.resumeAfterMaps = false;
+          if (jukebox.current) playJukebox();
+        }
+      }
       state.screen = name;
       $$('.menu-screen').forEach(sec => sec.classList.toggle('active', sec.id === `screen-${name}`));
       const game = $('#screen-game');
@@ -5712,6 +5780,7 @@
 
       state.loading = true;
       stopPreview();
+      jukebox.resumeAfterMaps = false;
       pauseJukebox();
       const audioReady = AudioEngine.ensureRunning();
       audioReady.catch(() => {});
@@ -6727,6 +6796,8 @@
     }
 
     async function fetchJukeboxCommunity() {
+      if (jukebox.communityRequested) return;
+      jukebox.communityRequested = true;
       const token = ++jukebox.token;
       try {
         const params = new URLSearchParams({ ranked_status: '2', sort_by: 'play_count', sort_order: 'desc', page: '0', limit: '50' });
@@ -6748,7 +6819,10 @@
           if (jukebox.current) jukebox.index = Math.max(0, jukebox.tracks.findIndex(t => t.id === jukebox.current.id));
           renderJukeboxQueue();
         }
-      } catch (e) { /* offline: official tracks remain available */ }
+      } catch (e) {
+        jukebox.communityRequested = false;
+        /* offline: official tracks remain available */
+      }
     }
 
     function renderJukeboxNow() {
@@ -6778,14 +6852,15 @@
         const src = t.source === 'official' ? 'Official Quaver mapset' : 'Community mapset';
         sub.textContent = `Mapped by ${t.creator || '—'} · ${formatDuration(t.lengthMs || 0)} · ${src} · preview clip`;
       }
-      updateJukeboxButtons();
-      updateJukeboxProgress();
+      renderMiniplayer();
     }
 
     function updateJukeboxButtons() {
       const playing = Boolean(jukebox.current && !jukeboxAudio.paused && !jukeboxAudio.ended);
-      const toggleImg = $('#jb-icon-toggle');
-      if (toggleImg) toggleImg.src = faUrl(playing ? ICONS.pause : ICONS.play);
+      for (const id of ['jb-icon-toggle', 'mp-icon-toggle']) {
+        const img = document.getElementById(id);
+        if (img) img.src = faUrl(playing ? ICONS.pause : ICONS.play);
+      }
       const toggleBtn = $('#jb-toggle');
       if (toggleBtn) {
         toggleBtn.title = playing ? 'Pause' : 'Play';
@@ -6793,16 +6868,42 @@
       }
       const shuffleBtn = $('#jb-shuffle');
       if (shuffleBtn) shuffleBtn.classList.toggle('active', jukebox.shuffle);
+      const mini = $('#miniplayer');
+      if (mini) mini.classList.toggle('playing', playing);
+    }
+
+    function renderMiniplayer() {
+      const t = jukebox.current;
+      const title = $('#mp-title'), artist = $('#mp-artist'), cover = $('#mp-cover');
+      if (title) title.textContent = t ? t.title : 'Jukebox';
+      if (artist) artist.textContent = t ? t.artist : 'Nothing playing';
+      if (cover) {
+        if (t && t.bannerUrl) {
+          if (cover.getAttribute('src') !== t.bannerUrl) {
+            cover.onload = () => { cover.style.display = 'block'; };
+            cover.onerror = () => { cover.style.display = 'none'; };
+            cover.src = t.bannerUrl;
+          }
+          if (cover.complete && cover.naturalWidth) cover.style.display = 'block';
+        } else {
+          cover.style.display = 'none';
+          cover.removeAttribute('src');
+        }
+      }
+      updateJukeboxButtons();
+      updateJukeboxProgress();
     }
 
     function updateJukeboxProgress() {
-      const fill = $('#jb-progress-fill'), cur = $('#jb-cur'), dur = $('#jb-dur'), prog = $('#jb-progress');
-      if (!fill) return;
+      const cur = $('#jb-cur'), dur = $('#jb-dur'), prog = $('#jb-progress');
       const d = jukeboxAudio.duration;
       const t = jukeboxAudio.currentTime || 0;
       const hasDur = Number.isFinite(d) && d > 0;
       const pct = hasDur ? clamp(t / d, 0, 1) * 100 : 0;
-      fill.style.width = `${pct.toFixed(2)}%`;
+      for (const id of ['jb-progress-fill', 'mp-progress-fill']) {
+        const fill = document.getElementById(id);
+        if (fill) fill.style.width = `${pct.toFixed(2)}%`;
+      }
       if (cur) cur.textContent = formatClock(t);
       if (dur) dur.textContent = hasDur ? formatClock(d) : '0:00';
       if (prog) prog.setAttribute('aria-valuenow', String(Math.round(pct)));
@@ -6859,11 +6960,14 @@
         jukeboxLoadTrack(0, true);
         return;
       }
+      stopPreview();
+      jukebox.blockedAutoplay = false;
+      jukeboxAudio.muted = false;
+      jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
       let p;
       try { p = jukeboxAudio.play(); } catch (e) { p = null; }
       if (p && p.catch) {
         p.catch(err => {
-          jukebox.playing = false;
           updateJukeboxButtons();
           renderJukeboxQueue();
           if (err && err.name === 'NotAllowedError' && !jukebox.autoplayWarned) {
@@ -6874,6 +6978,61 @@
       }
     }
 
+    function attachJukeboxUnlock() {
+      if (jukebox.unlockAttached) return;
+      jukebox.unlockAttached = true;
+      const unlock = () => {
+        ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.removeEventListener(ev, unlock, true));
+        jukebox.unlockAttached = false;
+        if (!jukebox.blockedAutoplay) { jukeboxAudio.muted = false; return; }
+        jukebox.blockedAutoplay = false;
+        jukeboxAudio.muted = false;
+        jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+        if (jukeboxAudio.paused) playJukebox();
+        else updateJukeboxButtons();
+      };
+      ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlock, true));
+    }
+
+    // Attempts to start the jukebox when the app opens. If the browser blocks audible autoplay,
+    // it starts muted and unmutes automatically on the very first click/key press anywhere.
+    function attemptAutoplayJukebox() {
+      if (!jukebox.current) return;
+      jukeboxAudio.muted = false;
+      jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+      let p;
+      try { p = jukeboxAudio.play(); } catch (e) { p = null; }
+      if (!p || !p.then) { updateJukeboxButtons(); return; }
+      p.then(() => {
+        jukebox.blockedAutoplay = false;
+        updateJukeboxButtons();
+      }).catch(err => {
+        if (err && err.name === 'NotAllowedError') {
+          jukebox.blockedAutoplay = true;
+          jukeboxAudio.muted = true;
+          let pm;
+          try { pm = jukeboxAudio.play(); } catch (e) { pm = null; }
+          if (pm && pm.catch) pm.catch(() => { jukeboxAudio.muted = false; updateJukeboxButtons(); });
+          attachJukeboxUnlock();
+        }
+        updateJukeboxButtons();
+      });
+    }
+
+    function startJukeboxOnLaunch() {
+      ensureJukeboxTracks();
+      if (!jukebox.tracks.length) return;
+      let idx = 0;
+      if (jukebox.savedId != null) {
+        const savedIdx = jukebox.tracks.findIndex(t => t.id === jukebox.savedId);
+        if (savedIdx >= 0) idx = savedIdx;
+      }
+      jukeboxLoadTrack(idx, false);
+      renderMiniplayer();
+      attemptAutoplayJukebox();
+      fetchJukeboxCommunity();
+    }
+
     function pauseJukebox() {
       try { jukeboxAudio.pause(); } catch (e) { /* ok */ }
       updateJukeboxButtons();
@@ -6881,12 +7040,28 @@
     }
 
     function toggleJukebox() {
+      if (jukebox.blockedAutoplay) {
+        jukebox.blockedAutoplay = false;
+        jukeboxAudio.muted = false;
+        jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+        if (jukeboxAudio.paused) playJukebox(); else updateJukeboxButtons();
+        return;
+      }
       if (!jukebox.current) {
         if (jukebox.tracks.length) jukeboxLoadTrack(0, true);
         return;
       }
       if (jukeboxAudio.paused || jukeboxAudio.ended) playJukebox();
       else pauseJukebox();
+    }
+
+    function seekJukeboxFromEvent(event) {
+      const d = jukeboxAudio.duration;
+      if (!Number.isFinite(d) || d <= 0) return;
+      const r = event.currentTarget.getBoundingClientRect();
+      const ratio = clamp((event.clientX - r.left) / Math.max(1, r.width), 0, 1);
+      try { jukeboxAudio.currentTime = ratio * d; } catch (e) { /* ok */ }
+      updateJukeboxProgress();
     }
 
     function jukeboxStep(delta) {
@@ -7377,14 +7552,14 @@
         if (idx >= 0) jukeboxLoadTrack(idx, true);
       });
       $('#jb-search').addEventListener('input', () => renderJukeboxQueue());
-      $('#jb-progress').addEventListener('click', event => {
-        const d = jukeboxAudio.duration;
-        if (!Number.isFinite(d) || d <= 0) return;
-        const r = event.currentTarget.getBoundingClientRect();
-        const ratio = clamp((event.clientX - r.left) / r.width, 0, 1);
-        try { jukeboxAudio.currentTime = ratio * d; } catch (e) { /* ok */ }
-        updateJukeboxProgress();
-      });
+      $('#jb-progress').addEventListener('click', seekJukeboxFromEvent);
+      $('#mp-progress').addEventListener('click', seekJukeboxFromEvent);
+      $('#mp-prev').addEventListener('click', jukeboxPrev);
+      $('#mp-toggle').addEventListener('click', toggleJukebox);
+      $('#mp-next').addEventListener('click', () => jukeboxStep(1));
+      const openJukeboxFromMini = () => { if (state.screen !== 'jukebox' && !state.loading) showScreen('jukebox'); };
+      $('#mp-open-info').addEventListener('click', openJukeboxFromMini);
+      $('#mp-open-jukebox').addEventListener('click', openJukeboxFromMini);
       $('#jb-volume').addEventListener('input', () => {
         const volEl = $('#jb-volume');
         settings.volume = clamp(Math.round(Number(volEl.value) || 0), 0, 100);
@@ -7481,6 +7656,9 @@
       setImg('jb-icon-volume', ICONS.volume);
       setImg('foot-jb-back', ICONS.back);
       setImg('foot-jb-maps', ICONS.maps);
+      setImg('mp-icon-prev', ICONS.prev);
+      setImg('mp-icon-toggle', ICONS.play);
+      setImg('mp-icon-next', ICONS.next);
       setImg('hi-single', ICONS.single);
       setImg('hi-download', ICONS.download);
       setImg('hi-skins', ICONS.skins);
@@ -7513,6 +7691,7 @@
 
       showScreen('home');
       initAuth();
+      startJukeboxOnLaunch();
 
       // Background warm-up: pack index (direct community downloads) and current skin assets.
       PackIndex.load().catch(() => {});
@@ -7555,6 +7734,8 @@
             current: jukebox.current ? { id: jukebox.current.id, title: jukebox.current.title, artist: jukebox.current.artist } : null,
             playing: Boolean(jukebox.current && !jukeboxAudio.paused),
             shuffle: jukebox.shuffle,
+            muted: Boolean(jukeboxAudio.muted),
+            blockedAutoplay: Boolean(jukebox.blockedAutoplay),
             time: Number.isFinite(jukeboxAudio.currentTime) ? jukeboxAudio.currentTime : 0,
             duration: Number.isFinite(jukeboxAudio.duration) ? jukeboxAudio.duration : 0,
             src: jukeboxAudio.src || ''
