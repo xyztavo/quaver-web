@@ -873,7 +873,7 @@
     <footer class="action-bar">
       <div class="action-left">
         <button type="button" class="action-btn" id="btn-maps-back"><img class="icon-img" id="foot-maps-back" alt=""> <span id="foot-maps-back-label">BACK</span></button>
-        <button type="button" class="action-btn" data-action="options"><img class="icon-img" id="foot-maps-options" alt=""> OPTIONS</button>
+        <button type="button" class="action-btn" data-home-action="options"><img class="icon-img" id="foot-maps-options" alt=""> OPTIONS</button>
         <button type="button" class="action-btn" id="btn-view-map"><img class="icon-img" id="foot-view-map" alt=""> VIEW MAP</button>
       </div>
       <div class="action-right">
@@ -909,7 +909,7 @@
     <footer class="action-bar">
       <div class="action-left">
         <button type="button" class="action-btn" data-nav="home"><img class="icon-img" id="foot-skins-back" alt=""> BACK</button>
-        <button type="button" class="action-btn" data-action="options"><img class="icon-img" id="foot-skins-options" alt=""> OPTIONS</button>
+        <button type="button" class="action-btn" data-home-action="options"><img class="icon-img" id="foot-skins-options" alt=""> OPTIONS</button>
       </div>
       <div class="action-right">
         <span class="action-hint" id="skins-storage-note">Official skins from Quaver.Resources · community skins from GitHub / Steam Workshop</span>
@@ -6751,6 +6751,14 @@
       $$('.home-nav-btn').forEach((btn, i) => {
         btn.addEventListener('mouseenter', () => setHomeSelection(i));
         btn.addEventListener('focus', () => setHomeSelection(i));
+      });
+
+      // Any OPTIONS button anywhere (home, maps footer, skins footer, results footer)
+      document.addEventListener('click', event => {
+        const el = event.target.closest('[data-action="options"]');
+        if (!el || state.loading) return;
+        event.preventDefault();
+        openOptions();
       });
 
       // Topbar auth
