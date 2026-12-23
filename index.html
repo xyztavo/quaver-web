@@ -387,6 +387,59 @@
     .maps-empty p { margin: 0; font-size: 12.5px; line-height: 1.6; }
     .maps-empty .native-btn { margin-top: 12px; }
 
+    /* ---------------- JUKEBOX ---------------- */
+    .jb-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr); gap: 16px; padding: 16px 22px 12px; overflow: hidden; }
+    .jb-now { position: relative; min-height: 0; border: 1px solid rgba(0, 229, 255, .78); background: #141414; overflow: hidden; display: flex; flex-direction: column; }
+    .jb-bg { position: absolute; inset: -34px; background-size: cover; background-position: center; filter: blur(22px) saturate(.8) brightness(.42); transform: scale(1.1); opacity: .92; transition: background-image .25s linear; }
+    .jb-now::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15, 15, 15, .2) 0%, rgba(15, 15, 15, .72) 58%, #131313 100%); pointer-events: none; }
+    .jb-now-inner { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 26px 28px 24px; gap: 16px; overflow-y: auto; }
+    .jb-kicker { color: var(--cyan-soft); font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+    .jb-now-main { display: flex; gap: 22px; align-items: flex-end; min-width: 0; }
+    .jb-cover { flex: 0 0 clamp(140px, 19vw, 250px); aspect-ratio: 1; width: clamp(140px, 19vw, 250px); border: 1px solid rgba(0, 229, 255, .55); background: #1c1c1c center / cover no-repeat; box-shadow: 0 12px 34px rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; color: #3c4b55; font-size: 40px; font-weight: 800; overflow: hidden; }
+    .jb-cover span { display: none; }
+    .jb-now-info { flex: 1; min-width: 0; }
+    .jb-now-info h1 { margin: 0 0 5px; font-size: clamp(24px, 2.9vw, 40px); line-height: 1.1; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+    .jb-artist { margin: 0 0 5px; color: #d0d0d0; font-size: clamp(14px, 1.2vw, 18px); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jb-sub { margin: 0 0 16px; color: #8f8f8f; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jb-progress-row { display: flex; align-items: center; gap: 10px; color: #bdbdbd; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .jb-progress { flex: 1; height: 6px; background: #2b2b2b; border: 1px solid #3b3b3b; cursor: pointer; position: relative; overflow: hidden; }
+    .jb-progress i { display: block; height: 100%; width: 0; background: var(--cyan); transition: width .2s linear; }
+    .jb-controls { display: flex; align-items: center; gap: 9px; margin-top: 14px; flex-wrap: wrap; }
+    .jb-ctrl { width: 40px; height: 40px; display: grid; place-items: center; background: #222; border: 1px solid #454545; cursor: pointer; padding: 0; transition: background .12s, border-color .12s; }
+    .jb-ctrl:hover { border-color: var(--cyan); background: #2b2b2b; }
+    .jb-ctrl .icon-img { width: 16px; height: 16px; filter: brightness(0) invert(1); }
+    .jb-ctrl.main { width: 52px; height: 52px; background: #16343d; border-color: var(--cyan); }
+    .jb-ctrl.main .icon-img { width: 20px; height: 20px; }
+    .jb-ctrl.active { background: #12343d; border-color: var(--cyan); }
+    .jb-volume { display: flex; align-items: center; gap: 8px; margin-left: 6px; flex: 1; min-width: 130px; max-width: 220px; }
+    .jb-volume .icon-img { width: 15px; height: 15px; filter: brightness(0) invert(1); opacity: .82; }
+    .jb-volume input { flex: 1; }
+    .jb-queue-panel { min-height: 0; display: flex; flex-direction: column; background: #1a1a1a; border: 1px solid #343434; }
+    .jb-queue-tools { flex: 0 0 auto; padding: 10px 12px; border-bottom: 1px solid #2b2b2b; }
+    .jb-queue-tools .native-search { width: 100%; }
+    .jb-queue { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+    .jb-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 12px; background: transparent; border: 0; border-bottom: 1px solid #292929; border-left: 3px solid transparent; color: #e9e9e9; text-align: left; cursor: pointer; font-family: inherit; transition: background .12s, border-color .12s; }
+    .jb-row:hover { background: #242424; }
+    .jb-row.active { background: #202a2f; border-left-color: var(--cyan); }
+    .jb-row-cover { width: 42px; height: 42px; flex: 0 0 42px; background: #202b33 center / cover no-repeat; border: 1px solid #343434; display: flex; align-items: center; justify-content: center; color: #4a5b66; font-size: 12px; font-weight: 800; overflow: hidden; }
+    .jb-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .jb-row-main b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jb-row-main span { font-size: 11px; color: #8f8f8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jb-row-len { flex: 0 0 auto; color: #9a9a9a; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+    .jb-row-eq { flex: 0 0 14px; height: 14px; display: none; align-items: flex-end; gap: 2px; }
+    .jb-row.active .jb-row-eq { display: flex; }
+    .jb-row-eq i { width: 2px; background: var(--cyan); height: 35%; animation: jbEq .9s ease-in-out infinite; }
+    .jb-row-eq i:nth-child(2) { animation-delay: .16s; }
+    .jb-row-eq i:nth-child(3) { animation-delay: .32s; }
+    .jb-row.paused .jb-row-eq i { animation-play-state: paused; opacity: .5; }
+    @keyframes jbEq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+    .jb-empty { padding: 34px 18px; text-align: center; color: #8a8a8a; font-size: 12px; line-height: 1.6; }
+    @media (max-width: 980px) {
+      .jb-wrap { display: flex; flex-direction: column; overflow-y: auto; }
+      .jb-now { flex: 0 0 auto; min-height: 380px; }
+      .jb-queue-panel { flex: 0 0 auto; min-height: 300px; max-height: 52vh; }
+    }
+
     /* ---------------- SKINS ---------------- */
     .skins-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 390px) minmax(0, 1fr); gap: 16px; padding: 18px 22px 12px; overflow: hidden; }
     .skins-list-panel, .skin-preview-panel { min-height: 0; display: flex; flex-direction: column; background: #1d1d1d; border: 1px solid #383838; }
@@ -734,6 +787,7 @@
       <nav class="topnav" aria-label="Main navigation">
         <button type="button" class="nav-btn active" data-nav="home"><img class="icon-img" id="nav-icon-home" alt=""> HOME</button>
         <button type="button" class="nav-btn" data-nav="maps"><img class="icon-img" id="nav-icon-maps" alt=""> MAPS</button>
+        <button type="button" class="nav-btn" data-nav="jukebox"><img class="icon-img" id="nav-icon-jukebox" alt=""> JUKEBOX</button>
         <button type="button" class="nav-btn" data-nav="skins"><img class="icon-img" id="nav-icon-skins" alt=""> SKINS</button>
       </nav>
     </div>
@@ -884,6 +938,57 @@
     </footer>
   </section>
 
+  <!-- ============ JUKEBOX ============ -->
+  <section class="screen menu-screen" id="screen-jukebox">
+    <div class="jb-wrap">
+      <div class="jb-now" id="jb-now">
+        <div class="jb-bg" id="jb-bg"></div>
+        <div class="jb-now-inner">
+          <div class="jb-kicker">Now Playing · Quaver preview jukebox</div>
+          <div class="jb-now-main">
+            <div class="jb-cover" id="jb-cover"></div>
+            <div class="jb-now-info">
+              <h1 id="jb-title">Nothing playing</h1>
+              <p class="jb-artist" id="jb-artist">—</p>
+              <p class="jb-sub" id="jb-sub"></p>
+              <div class="jb-progress-row">
+                <span id="jb-cur">0:00</span>
+                <div class="jb-progress" id="jb-progress" role="slider" aria-label="Jukebox progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="jb-progress-fill"></i></div>
+                <span id="jb-dur">0:00</span>
+              </div>
+              <div class="jb-controls">
+                <button type="button" class="jb-ctrl" id="jb-shuffle" title="Shuffle queue" aria-label="Shuffle queue"><img class="icon-img" id="jb-icon-shuffle" alt=""></button>
+                <button type="button" class="jb-ctrl" id="jb-prev" title="Previous track" aria-label="Previous track"><img class="icon-img" id="jb-icon-prev" alt=""></button>
+                <button type="button" class="jb-ctrl main" id="jb-toggle" title="Play / Pause" aria-label="Play or pause"><img class="icon-img" id="jb-icon-toggle" alt=""></button>
+                <button type="button" class="jb-ctrl" id="jb-next" title="Next track" aria-label="Next track"><img class="icon-img" id="jb-icon-next" alt=""></button>
+                <label class="jb-volume"><img class="icon-img" id="jb-icon-volume" alt=""><input type="range" id="jb-volume" class="native-range" min="0" max="100" step="1" value="80" aria-label="Jukebox volume"></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="jb-queue-panel">
+        <div class="panel-head"><span>Jukebox Queue</span><span class="mini-info" id="jb-queue-count">—</span></div>
+        <div class="jb-queue-tools">
+          <label class="native-search">
+            <input type="search" id="jb-search" placeholder="Search songs..." autocomplete="off" spellcheck="false" aria-label="Search jukebox tracks">
+            <img id="jb-search-icon" alt="">
+          </label>
+        </div>
+        <div class="jb-queue" id="jb-queue"></div>
+      </aside>
+    </div>
+    <footer class="action-bar">
+      <div class="action-left">
+        <button type="button" class="action-btn" data-nav="home"><img class="icon-img" id="foot-jb-back" alt=""> BACK</button>
+        <button type="button" class="action-btn" data-nav="maps"><img class="icon-img" id="foot-jb-maps" alt=""> MAPS</button>
+      </div>
+      <div class="action-right">
+        <span class="action-hint" id="jb-hint">Auto-plays preview clips and advances automatically · loops the queue</span>
+      </div>
+    </footer>
+  </section>
+
   <!-- ============ SKINS ============ -->
   <section class="screen menu-screen" id="screen-skins">
     <div class="skins-wrap">
@@ -944,7 +1049,7 @@
         <div class="option-section">
           <div class="option-section-head">Gameplay</div>
           <div class="option-section-body">
-            <div class="opt-row" data-opt-index="0"><label for="opt-speed">Scroll speed</label><input type="range" id="opt-speed" class="native-range" data-setting="speed" min="10" max="100" step="1" value="25"><output id="opt-speed-value">25</output></div>
+            <div class="opt-row" data-opt-index="0"><label for="opt-speed">Scroll speed</label><input type="range" id="opt-speed" class="native-range" data-setting="speed" min="10" max="100" step="1" value="50"><output id="opt-speed-value">50</output></div>
             <div class="opt-row" data-opt-index="1"><label for="opt-offset">Audio offset (ms)</label><input type="range" id="opt-offset" class="native-range" data-setting="offsetMs" min="-150" max="150" step="5" value="0"><output id="opt-offset-value">0 ms</output></div>
             <div class="opt-row" data-opt-index="2"><label for="opt-volume">Music volume</label><input type="range" id="opt-volume" class="native-range" data-setting="volume" min="0" max="100" step="1" value="80"><output id="opt-volume-value">80%</output></div>
           </div>
@@ -954,7 +1059,7 @@
           <div class="option-section-body">
             <div class="keys-group"><span class="keys-group-label">4K</span><div id="opt-keys-4k" style="display:flex;gap:7px;flex-wrap:wrap"></div></div>
             <div class="keys-group"><span class="keys-group-label">7K</span><div id="opt-keys-7k" style="display:flex;gap:7px;flex-wrap:wrap"></div></div>
-            <p class="dialog-note" id="opt-keys-hint">Click a key to rebind it. Press ESC to cancel. Default 4K: D F J K · 7K: S D F SPACE J K L.</p>
+            <p class="dialog-note" id="opt-keys-hint">Click a key to rebind it. Press ESC to cancel. Default 4K: A S K L · 7K: S D F SPACE J K L.</p>
           </div>
         </div>
       </div>
@@ -1022,7 +1127,7 @@
   const SCROLL_SPEED_BASE = 18; // px/s per speed unit: 25 => 450 px/s, 100 => 1800 px/s
   const SPEED_MIN = 10;
   const SPEED_MAX = 100;
-  const STORAGE_KEY = 'quaver-web.settings.v3';
+  const STORAGE_KEY = 'quaver-web.settings.v5';
   const OFFICIAL_REPO_BASE = 'https://raw.githubusercontent.com/Quaver/Quaver.Resources/master/Quaver.Resources/DefaultMaps/';
   const OFFICIAL_CDN_BASE = 'https://cdn.jsdelivr.net/gh/Quaver/Quaver.Resources@master/Quaver.Resources/DefaultMaps/';
   const COMMUNITY_API = 'https://api.quavergame.com/v2/mapset/search';
@@ -1057,14 +1162,14 @@
   };
 
   const DEFAULT_BINDINGS = {
-    Keys4: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'],
+    Keys4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'],
     Keys7: ['KeyS', 'KeyD', 'KeyF', 'Space', 'KeyJ', 'KeyK', 'KeyL']
   };
 
   const KNOWN_SKIN_IDS = ['circle', 'bar', 'arrow', 'quixotic', 'logskin', 'mach2'];
 
   const DEFAULT_SETTINGS = {
-    speed: 25,
+    speed: 50,
     offsetMs: 0,
     volume: 80,
     skin: 'circle',
@@ -1369,7 +1474,7 @@
 
   function sanitizeSettings(raw) {
     const result = {
-      speed: 25,
+      speed: 50,
       offsetMs: 0,
       volume: 80,
       skin: DEFAULT_SETTINGS.skin,
@@ -1400,11 +1505,20 @@
     try {
       const current = localStorage.getItem(STORAGE_KEY);
       if (current) return sanitizeSettings(JSON.parse(current));
-      // Migrate older settings; the old default note skin ("bar") becomes the new default ("circle").
-      const legacy = localStorage.getItem('quaver-web.settings.v2') || localStorage.getItem('quaver-web.settings.v1');
+      // Migrate older settings to the new defaults:
+      // - old default note skin ("bar") becomes "circle"
+      // - old default scroll speed (25) becomes 50
+      const legacy = localStorage.getItem('quaver-web.settings.v4') || localStorage.getItem('quaver-web.settings.v3') || localStorage.getItem('quaver-web.settings.v2') || localStorage.getItem('quaver-web.settings.v1');
       if (legacy) {
         const parsed = JSON.parse(legacy);
-        if (parsed && typeof parsed === 'object' && (parsed.skin === 'bar' || !parsed.skin)) parsed.skin = 'circle';
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.skin === 'bar' || !parsed.skin) parsed.skin = 'circle';
+          if (parsed.speed === undefined || parsed.speed === null || Number(parsed.speed) === 25) parsed.speed = 50;
+          // Old default 4K keys D F J K become A S K L.
+          if (parsed.bindings && Array.isArray(parsed.bindings.Keys4) && parsed.bindings.Keys4.join(',') === 'KeyD,KeyF,KeyJ,KeyK') {
+            parsed.bindings = Object.assign({}, parsed.bindings, { Keys4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'] });
+          }
+        }
         return sanitizeSettings(parsed);
       }
       return sanitizeSettings(null);
@@ -4170,7 +4284,8 @@
       download: 'fa-download-to-storage-drive', options: 'fa-settings', source: 'fa-github-character',
       search: 'fa-magnifying-glass', play: 'fa-play-button', pause: 'fa-pause-symbol', refresh: 'fa-refresh-arrow',
       external: 'fa-external-link-square-with-an-arrow-in-right-diagonal', close: 'fa-times', upload: 'fa-upload',
-      back: 'fa-chevron-pointing-to-the-left', viewMap: 'fa-eye-open', random: 'fa-exchange-arrows'
+      back: 'fa-chevron-pointing-to-the-left', viewMap: 'fa-eye-open', random: 'fa-exchange-arrows',
+      jukebox: 'fa-music-note-black-symbol', prev: 'fa-step-backward', next: 'fa-step-forward', volume: 'fa-volume-up-interface-symbol'
     };
 
     const state = {
@@ -4203,6 +4318,25 @@
     const previewAudio = new Audio();
     previewAudio.preload = 'none';
     const bgFallbackCache = new Map();
+
+    // ------------------------------------------------------------
+    // Jukebox (auto-playing preview mix)
+    // ------------------------------------------------------------
+    const JB_STORE_KEY = 'quaver-web.jukebox.v1';
+    const jukeboxAudio = new Audio();
+    jukeboxAudio.preload = 'auto';
+    const jukebox = {
+      tracks: [], index: 0, current: null, loaded: false, token: 0,
+      shuffle: false, savedId: null, savedTrack: null, skipStreak: 0, autoplayWarned: false
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem(JB_STORE_KEY) || '{}');
+      if (saved && typeof saved === 'object') {
+        jukebox.savedId = saved.lastId != null ? Number(saved.lastId) : null;
+        jukebox.savedTrack = saved.lastTrack && typeof saved.lastTrack === 'object' ? saved.lastTrack : null;
+        jukebox.shuffle = Boolean(saved.shuffle);
+      }
+    } catch (e) { /* ignore */ }
     let communityDebounce = 0;
     let searchDebounce = 0;
 
@@ -4459,11 +4593,14 @@
     // ------------------------------------------------------------
 
     function showScreen(name) {
-      if (!['home', 'maps', 'skins'].includes(name)) return;
+      if (!['home', 'maps', 'skins', 'jukebox'].includes(name)) return;
       if (state.optionsOpen) closeOptions();
       if (state.loginOpen) closeLoginDialog();
       if (state.screen === 'game') hideGameOverlays();
-      if (state.screen === 'maps' && name !== 'maps') stopPreview();
+      const prevScreen = state.screen;
+      if (prevScreen === 'jukebox' && name !== 'jukebox') pauseJukebox();
+      if (prevScreen === 'maps' && name !== 'maps') stopPreview();
+      if (name === 'jukebox') stopPreview();
       state.screen = name;
       $$('.menu-screen').forEach(sec => sec.classList.toggle('active', sec.id === `screen-${name}`));
       const game = $('#screen-game');
@@ -4472,6 +4609,7 @@
       window.scrollTo(0, 0);
       if (name === 'maps') onEnterMaps();
       if (name === 'skins') onEnterSkins();
+      if (name === 'jukebox') onEnterJukebox();
       if (name === 'home') { updateHomeStats(); setHomeSelection(state.homeIndex); }
     }
 
@@ -5574,6 +5712,7 @@
 
       state.loading = true;
       stopPreview();
+      pauseJukebox();
       const audioReady = AudioEngine.ensureRunning();
       audioReady.catch(() => {});
       UI.showLoading('Preparing', `Loading "${entry.title}"…`, { indeterminate: true });
@@ -5649,6 +5788,7 @@
       }
       state.loading = true;
       stopPreview();
+      pauseJukebox();
       if (state.screen === 'game' && Game.getPhase() === 'playing') pauseGame();
       UI.showLoading('Importing mapset', `Reading "${name}"…`, { indeterminate: true });
       await nextFrame();
@@ -6275,6 +6415,8 @@
         settings.volume = clamp(Math.round(value), 0, 100);
         AudioEngine.setVolume(settings.volume);
         try { previewAudio.volume = previewVolume(); } catch (e) { /* ok */ }
+        try { jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1); } catch (e) { /* ok */ }
+        const jbv = $('#jb-volume'); if (jbv) jbv.value = String(settings.volume);
       }
       saveSettings();
       syncOptionsUI();
@@ -6295,7 +6437,7 @@
         }).join('');
       }
       if (hint) {
-        hint.textContent = listeningText || 'Click a key to rebind it. Press ESC to cancel. Default 4K: D F J K · 7K: S D F SPACE J K L.';
+        hint.textContent = listeningText || 'Click a key to rebind it. Press ESC to cancel. Default 4K: A S K L · 7K: S D F SPACE J K L.';
         hint.style.color = listeningText ? '#22c8e0' : '';
       }
     }
@@ -6534,6 +6676,289 @@
     }
 
     // ------------------------------------------------------------
+    // Jukebox
+    // ------------------------------------------------------------
+
+    function formatClock(seconds) {
+      const s = Math.max(0, Math.floor(Number(seconds) || 0));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    function persistJukebox() {
+      try {
+        localStorage.setItem(JB_STORE_KEY, JSON.stringify({
+          lastId: jukebox.current ? jukebox.current.id : jukebox.savedId,
+          lastTrack: jukebox.current || jukebox.savedTrack,
+          shuffle: jukebox.shuffle
+        }));
+      } catch (e) { /* ignore */ }
+    }
+
+    function jukeboxTrackFromEntry(entry) {
+      if (!entry || !entry.id) return null;
+      const id = Number(entry.id);
+      return {
+        id,
+        uid: entry.uid || `community:${id}`,
+        title: String(entry.title || 'Untitled'),
+        artist: String(entry.artist || 'Unknown artist'),
+        creator: String(entry.creator || 'Unknown mapper'),
+        bannerUrl: entry.bannerUrl || `https://cdn.quavergame.com/mapsets/${id}.jpg`,
+        lengthMs: Number(entry.lengthMs) || 0,
+        source: entry.source || 'community'
+      };
+    }
+
+    function ensureJukeboxTracks() {
+      if (jukebox.loaded) return;
+      jukebox.loaded = true;
+      const seen = new Set();
+      const list = [];
+      const addTrack = (t) => {
+        if (!t || !t.id || seen.has(t.id)) return;
+        seen.add(t.id);
+        list.push(t);
+      };
+      state.officialUids.forEach(uid => addTrack(jukeboxTrackFromEntry(state.entries.get(uid))));
+      // Put the last played track back in the queue even if it came from the community fetch,
+      // so reopening the jukebox resumes it immediately.
+      if (jukebox.savedTrack) addTrack(jukeboxTrackFromEntry(jukebox.savedTrack));
+      jukebox.tracks = list;
+    }
+
+    async function fetchJukeboxCommunity() {
+      const token = ++jukebox.token;
+      try {
+        const params = new URLSearchParams({ ranked_status: '2', sort_by: 'play_count', sort_order: 'desc', page: '0', limit: '50' });
+        const res = await fetch(`${COMMUNITY_API}?${params.toString()}`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (token !== jukebox.token) return;
+        const seen = new Set(jukebox.tracks.map(t => t.id));
+        let added = 0;
+        for (const ms of (data.mapsets || [])) {
+          if (!ms || ms.id == null) continue;
+          const t = jukeboxTrackFromEntry(makeCommunityEntry(ms));
+          if (!t || seen.has(t.id)) continue;
+          seen.add(t.id);
+          jukebox.tracks.push(t);
+          added++;
+        }
+        if (added) {
+          if (jukebox.current) jukebox.index = Math.max(0, jukebox.tracks.findIndex(t => t.id === jukebox.current.id));
+          renderJukeboxQueue();
+        }
+      } catch (e) { /* offline: official tracks remain available */ }
+    }
+
+    function renderJukeboxNow() {
+      const t = jukebox.current;
+      const bg = $('#jb-bg'), cover = $('#jb-cover');
+      const title = $('#jb-title'), artist = $('#jb-artist'), sub = $('#jb-sub');
+      const vol = $('#jb-volume');
+      if (vol) vol.value = String(settings.volume);
+      if (!t) {
+        if (bg) bg.style.backgroundImage = 'none';
+        if (cover) { cover.style.backgroundImage = 'none'; cover.textContent = 'Q'; }
+        if (title) title.textContent = 'Nothing playing';
+        if (artist) artist.textContent = '—';
+        if (sub) sub.textContent = 'Pick a song from the queue to start listening.';
+        updateJukeboxButtons();
+        return;
+      }
+      const banner = t.bannerUrl || '';
+      if (bg) bg.style.backgroundImage = banner ? `url("${banner}")` : 'none';
+      if (cover) {
+        cover.style.backgroundImage = banner ? `url("${banner}")` : 'none';
+        cover.textContent = banner ? '' : initials(t.title);
+      }
+      if (title) title.textContent = t.title;
+      if (artist) artist.textContent = t.artist;
+      if (sub) {
+        const src = t.source === 'official' ? 'Official Quaver mapset' : 'Community mapset';
+        sub.textContent = `Mapped by ${t.creator || '—'} · ${formatDuration(t.lengthMs || 0)} · ${src} · preview clip`;
+      }
+      updateJukeboxButtons();
+      updateJukeboxProgress();
+    }
+
+    function updateJukeboxButtons() {
+      const playing = Boolean(jukebox.current && !jukeboxAudio.paused && !jukeboxAudio.ended);
+      const toggleImg = $('#jb-icon-toggle');
+      if (toggleImg) toggleImg.src = faUrl(playing ? ICONS.pause : ICONS.play);
+      const toggleBtn = $('#jb-toggle');
+      if (toggleBtn) {
+        toggleBtn.title = playing ? 'Pause' : 'Play';
+        toggleBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      }
+      const shuffleBtn = $('#jb-shuffle');
+      if (shuffleBtn) shuffleBtn.classList.toggle('active', jukebox.shuffle);
+    }
+
+    function updateJukeboxProgress() {
+      const fill = $('#jb-progress-fill'), cur = $('#jb-cur'), dur = $('#jb-dur'), prog = $('#jb-progress');
+      if (!fill) return;
+      const d = jukeboxAudio.duration;
+      const t = jukeboxAudio.currentTime || 0;
+      const hasDur = Number.isFinite(d) && d > 0;
+      const pct = hasDur ? clamp(t / d, 0, 1) * 100 : 0;
+      fill.style.width = `${pct.toFixed(2)}%`;
+      if (cur) cur.textContent = formatClock(t);
+      if (dur) dur.textContent = hasDur ? formatClock(d) : '0:00';
+      if (prog) prog.setAttribute('aria-valuenow', String(Math.round(pct)));
+    }
+
+    function renderJukeboxQueue() {
+      const box = $('#jb-queue');
+      if (!box) return;
+      const searchEl = $('#jb-search');
+      const q = normalizeText(searchEl ? searchEl.value : '');
+      const list = jukebox.tracks.filter(t => !q || normalizeText(`${t.title} ${t.artist} ${t.creator || ''}`).includes(q));
+      const countEl = $('#jb-queue-count');
+      if (countEl) countEl.textContent = `${formatNumber(list.length)} ${list.length === 1 ? 'TRACK' : 'TRACKS'} · AUTO-PLAY`;
+      if (!jukebox.tracks.length) {
+        box.innerHTML = '<div class="jb-empty"><b>Building your jukebox…</b><br>Loading official and community tracks.</div>';
+        return;
+      }
+      if (!list.length) {
+        box.innerHTML = `<div class="jb-empty">No tracks match “${escapeHtml(searchEl ? searchEl.value : '')}”.</div>`;
+        return;
+      }
+      const curId = jukebox.current ? jukebox.current.id : -1;
+      const playing = Boolean(jukebox.current && !jukeboxAudio.paused);
+      box.innerHTML = list.map(t => {
+        const active = t.id === curId;
+        const bannerStyle = t.bannerUrl ? ` style="background-image:url('${escapeHtml(t.bannerUrl)}')"` : '';
+        return `<button type="button" class="jb-row${active ? ' active' : ''}${active && !playing ? ' paused' : ''}" data-jb-id="${t.id}">
+          <span class="jb-row-cover"${bannerStyle}>${t.bannerUrl ? '' : escapeHtml(initials(t.title))}</span>
+          <span class="jb-row-main"><b>${escapeHtml(t.title)}</b><span>${escapeHtml(t.artist)} · by ${escapeHtml(t.creator || '—')}</span></span>
+          <span class="jb-row-eq"><i></i><i></i><i></i></span>
+          <span class="jb-row-len">${formatDuration(t.lengthMs || 0)}</span>
+        </button>`;
+      }).join('');
+    }
+
+    function jukeboxLoadTrack(index, autoplay = true) {
+      const track = jukebox.tracks[index];
+      if (!track) return;
+      jukebox.index = index;
+      jukebox.current = track;
+      persistJukebox();
+      try { jukeboxAudio.pause(); } catch (e) { /* ok */ }
+      jukeboxAudio.src = `https://cdn.quavergame.com/audio-previews/${track.id}.mp3`;
+      jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+      try { jukeboxAudio.currentTime = 0; } catch (e) { /* ok */ }
+      renderJukeboxNow();
+      renderJukeboxQueue();
+      if (autoplay) playJukebox();
+    }
+
+    function playJukebox() {
+      if (!jukebox.current) {
+        if (!jukebox.tracks.length) return;
+        jukeboxLoadTrack(0, true);
+        return;
+      }
+      let p;
+      try { p = jukeboxAudio.play(); } catch (e) { p = null; }
+      if (p && p.catch) {
+        p.catch(err => {
+          jukebox.playing = false;
+          updateJukeboxButtons();
+          renderJukeboxQueue();
+          if (err && err.name === 'NotAllowedError' && !jukebox.autoplayWarned) {
+            jukebox.autoplayWarned = true;
+            UI.toast('The browser blocked autoplay. Press the play button to start the jukebox.', 'info', 3200);
+          }
+        });
+      }
+    }
+
+    function pauseJukebox() {
+      try { jukeboxAudio.pause(); } catch (e) { /* ok */ }
+      updateJukeboxButtons();
+      renderJukeboxQueue();
+    }
+
+    function toggleJukebox() {
+      if (!jukebox.current) {
+        if (jukebox.tracks.length) jukeboxLoadTrack(0, true);
+        return;
+      }
+      if (jukeboxAudio.paused || jukeboxAudio.ended) playJukebox();
+      else pauseJukebox();
+    }
+
+    function jukeboxStep(delta) {
+      const n = jukebox.tracks.length;
+      if (!n) return;
+      let next;
+      if (jukebox.shuffle && n > 1) {
+        const cur = jukebox.current ? jukebox.current.id : -1;
+        do { next = Math.floor(Math.random() * n); } while (jukebox.tracks[next].id === cur);
+      } else {
+        next = ((jukebox.index + delta) % n + n) % n;
+      }
+      jukeboxLoadTrack(next, true);
+    }
+
+    function jukeboxPrev() {
+      if (!jukebox.current) { jukeboxStep(-1); return; }
+      if (jukeboxAudio.currentTime > 3 && !jukeboxAudio.paused) {
+        try { jukeboxAudio.currentTime = 0; } catch (e) { /* ok */ }
+        updateJukeboxProgress();
+        return;
+      }
+      jukeboxStep(-1);
+    }
+
+    function jukeboxHandleError() {
+      if (!jukebox.tracks.length) return;
+      jukebox.skipStreak = (jukebox.skipStreak || 0) + 1;
+      if (jukebox.skipStreak > jukebox.tracks.length) {
+        jukebox.skipStreak = 0;
+        jukebox.current = null;
+        updateJukeboxButtons();
+        renderJukeboxNow();
+        renderJukeboxQueue();
+        UI.toast('Jukebox previews are unavailable right now.', 'error', 3000);
+        return;
+      }
+      jukeboxStep(1);
+    }
+
+    function onEnterJukebox() {
+      ensureJukeboxTracks();
+      renderJukeboxNow();
+      renderJukeboxQueue();
+      if (jukebox.tracks.length && state.screen === 'jukebox') {
+        const curIdx = jukebox.current ? jukebox.tracks.findIndex(t => t.id === jukebox.current.id) : -1;
+        if (curIdx < 0) {
+          let idx = 0;
+          if (jukebox.savedId != null) {
+            const savedIdx = jukebox.tracks.findIndex(t => t.id === jukebox.savedId);
+            if (savedIdx >= 0) idx = savedIdx;
+          }
+          jukeboxLoadTrack(idx, true);
+        } else {
+          jukebox.index = curIdx;
+          if (jukeboxAudio.paused || jukeboxAudio.ended) {
+            if (!jukeboxAudio.src) jukeboxLoadTrack(curIdx, true);
+            else playJukebox();
+          } else {
+            updateJukeboxButtons();
+          }
+        }
+      }
+      fetchJukeboxCommunity();
+    }
+
+    function syncJukeboxVolumeUI() {
+      const vol = $('#jb-volume');
+      if (vol) vol.value = String(settings.volume);
+    }
+
+    // ------------------------------------------------------------
     // Global keyboard
     // ------------------------------------------------------------
 
@@ -6633,6 +7058,18 @@
         if (code === 'ArrowDown' || code === 'ArrowRight') { event.preventDefault(); if (!event.repeat) setHomeSelection(state.homeIndex + 1); return; }
         if (code === 'ArrowUp' || code === 'ArrowLeft') { event.preventDefault(); if (!event.repeat) setHomeSelection(state.homeIndex - 1); return; }
         if (code === 'Enter' || code === 'NumpadEnter') { event.preventDefault(); if (!event.repeat) homeActivate(); return; }
+        return;
+      }
+
+      if (state.screen === 'jukebox') {
+        if (isTypingTarget(event.target)) {
+          if (code === 'Escape') event.target.blur();
+          return;
+        }
+        if (code === 'Escape' && !event.repeat) { event.preventDefault(); showScreen('home'); return; }
+        if (code === 'Space' && !event.repeat) { event.preventDefault(); toggleJukebox(); return; }
+        if (code === 'ArrowRight' && !event.repeat) { event.preventDefault(); jukeboxStep(1); return; }
+        if (code === 'ArrowLeft' && !event.repeat) { event.preventDefault(); jukeboxPrev(); return; }
         return;
       }
 
@@ -6910,6 +7347,54 @@
       const previewModeBtn = $('#btn-skin-apply');
       // toggle 4K/7K preview with a double click on the canvas title is unnecessary; keep 7K
 
+      // Jukebox
+      jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+      jukeboxAudio.addEventListener('playing', () => {
+        jukebox.skipStreak = 0;
+        updateJukeboxButtons();
+        renderJukeboxQueue();
+      });
+      jukeboxAudio.addEventListener('play', () => { updateJukeboxButtons(); renderJukeboxQueue(); });
+      jukeboxAudio.addEventListener('pause', () => { updateJukeboxButtons(); renderJukeboxQueue(); });
+      jukeboxAudio.addEventListener('ended', () => jukeboxStep(1));
+      jukeboxAudio.addEventListener('error', () => { if (jukebox.current) jukeboxHandleError(); });
+      jukeboxAudio.addEventListener('timeupdate', updateJukeboxProgress);
+      jukeboxAudio.addEventListener('loadedmetadata', updateJukeboxProgress);
+      jukeboxAudio.addEventListener('durationchange', updateJukeboxProgress);
+      $('#jb-toggle').addEventListener('click', toggleJukebox);
+      $('#jb-prev').addEventListener('click', jukeboxPrev);
+      $('#jb-next').addEventListener('click', () => jukeboxStep(1));
+      $('#jb-shuffle').addEventListener('click', () => {
+        jukebox.shuffle = !jukebox.shuffle;
+        persistJukebox();
+        updateJukeboxButtons();
+      });
+      $('#jb-queue').addEventListener('click', event => {
+        const row = event.target.closest('.jb-row');
+        if (!row) return;
+        const id = Number(row.dataset.jbId);
+        const idx = jukebox.tracks.findIndex(t => t.id === id);
+        if (idx >= 0) jukeboxLoadTrack(idx, true);
+      });
+      $('#jb-search').addEventListener('input', () => renderJukeboxQueue());
+      $('#jb-progress').addEventListener('click', event => {
+        const d = jukeboxAudio.duration;
+        if (!Number.isFinite(d) || d <= 0) return;
+        const r = event.currentTarget.getBoundingClientRect();
+        const ratio = clamp((event.clientX - r.left) / r.width, 0, 1);
+        try { jukeboxAudio.currentTime = ratio * d; } catch (e) { /* ok */ }
+        updateJukeboxProgress();
+      });
+      $('#jb-volume').addEventListener('input', () => {
+        const volEl = $('#jb-volume');
+        settings.volume = clamp(Math.round(Number(volEl.value) || 0), 0, 100);
+        saveSettings();
+        syncOptionsUI();
+        AudioEngine.setVolume(settings.volume);
+        jukeboxAudio.volume = clamp(settings.volume / 100, 0, 1);
+        try { previewAudio.volume = previewVolume(); } catch (e) { /* ok */ }
+      });
+
       // Global keyboard
       window.addEventListener('keydown', onCaptureKeyDown, true);
       window.addEventListener('keydown', onWindowKeyDown);
@@ -6986,7 +7471,16 @@
       $('#drop-icon').src = faUrl('fa-upload');
       setImg('nav-icon-home', ICONS.home);
       setImg('nav-icon-maps', ICONS.maps);
+      setImg('nav-icon-jukebox', ICONS.jukebox);
       setImg('nav-icon-skins', ICONS.skins);
+      setImg('jb-search-icon', ICONS.search);
+      setImg('jb-icon-shuffle', ICONS.random);
+      setImg('jb-icon-prev', ICONS.prev);
+      setImg('jb-icon-toggle', ICONS.play);
+      setImg('jb-icon-next', ICONS.next);
+      setImg('jb-icon-volume', ICONS.volume);
+      setImg('foot-jb-back', ICONS.back);
+      setImg('foot-jb-maps', ICONS.maps);
       setImg('hi-single', ICONS.single);
       setImg('hi-download', ICONS.download);
       setImg('hi-skins', ICONS.skins);
@@ -7054,6 +7548,17 @@
           settings: snapshotSettings(),
           preview: { id: m.previewId, playing: Boolean(m.previewId != null && !previewAudio.paused), loop: previewAudio.loop },
           hitsound: AudioEngine.getHitsoundStats(),
+          jukebox: {
+            loaded: jukebox.loaded,
+            tracks: jukebox.tracks.length,
+            index: jukebox.index,
+            current: jukebox.current ? { id: jukebox.current.id, title: jukebox.current.title, artist: jukebox.current.artist } : null,
+            playing: Boolean(jukebox.current && !jukeboxAudio.paused),
+            shuffle: jukebox.shuffle,
+            time: Number.isFinite(jukeboxAudio.currentTime) ? jukeboxAudio.currentTime : 0,
+            duration: Number.isFinite(jukeboxAudio.duration) ? jukeboxAudio.duration : 0,
+            src: jukeboxAudio.src || ''
+          },
           maps: {
             view: m.view, previewPanel: m.previewPanel, query: m.query, mode: m.mode, source: m.source, sort: m.sort,
             leaderboard: m.lbCurrent ? { status: m.lbCurrent.status, count: (m.lbCurrent.scores || []).length, key: m.lbCurrent.key || '' } : null,

@@ -1,107 +1,118 @@
 # Quaver Web Player
 
-Player web para mapas **`.qp` do Quaver** (4K e 7K) com interface que segue o cliente nativo: tema escuro plano (`#181818`), fundo `triangles.png`, bordas ciano de 1px, fonte Inter, ícones/texturas/logo oficiais do [Quaver.Resources](https://github.com/Quaver/Quaver.Resources).
+A browser player for **Quaver `.qp` mapsets** (4K and 7K) with an interface that follows the native client: flat dark theme (`#181818`), `triangles.png` background, 1px cyan borders, Inter font, and official icons/textures/logo from [Quaver.Resources](https://github.com/Quaver/Quaver.Resources).
 
-Feito em um único [`index.html`](./index.html) com **Vanilla JavaScript + Canvas 2D + Web Audio API**. JSZip e js-yaml são carregados via CDN (jsDelivr, com fallback automático para unpkg/cdnjs).
+Built as a single [`index.html`](./index.html) using **vanilla JavaScript + Canvas 2D + Web Audio API**. JSZip and js-yaml are loaded from CDN (jsDelivr, with automatic fallbacks).
 
-**Live:** https://quaver.lunai.monster/ · **Código:** https://github.com/xyztavo/quaver-web
+**Live:** https://quaver.lunai.monster/ · **Source:** https://github.com/xyztavo/quaver-web
 
-## Como rodar
+## Running locally
+
+Open [`index.html`](./index.html) directly in a browser, or use the included dev server:
 
 ```bash
 node dev-server.mjs          # http://localhost:5173/
-node dev-server.mjs 8080     # outra porta
+node dev-server.mjs 8080     # another port
 ```
 
-O servidor é estático, sem dependências npm, com `Cache-Control: no-store`. Ele expõe também o proxy **`/api/pack`**, necessário para o download direto dos mapas da comunidade (veja abaixo).
+The dev server is static, dependency-free, and sends `Cache-Control: no-store`. It also exposes the **`/api/pack`** range proxy required for direct community map downloads (see below).
 
-> Abrir o `index.html` diretamente (`file://`) ou hospedar só como arquivos estáticos funciona para mapas oficiais, skins e `.qp` locais. Sem um proxy equivalente a `/api/pack`, os mapas da comunidade aparecem como **SITE ONLY** e abrem no site do Quaver. Em produção (`quaver.lunai.monster`) o endpoint é servido pelo Worker em `cloudflare/worker.mjs`.
+> Opening `index.html` via `file://` or hosting it as plain static files works for official maps, skins, and local `.qp` files. Without a proxy for `/api/pack`, community maps outside the public packs are marked **SITE ONLY** and open on quavergame.com instead.
 
-### Deploy (Cloudflare)
+### Deploying to Cloudflare
 
 ```bash
 node cloudflare/deploy.mjs
 ```
 
-O script monta um build temporário com `index.html`, `cloudflare/worker.mjs` e `wrangler.jsonc`, e roda `wrangler deploy`. O Worker serve os arquivos estáticos pelo binding `ASSETS` e responde `/api/pack` com o proxy de Range para os pacotes públicos (o domínio customizado `quaver.lunai.monster` está configurado como rota).
+The script stages a temporary build containing `index.html`, `cloudflare/worker.mjs`, and a generated `wrangler.jsonc`, then runs `wrangler deploy`. The Worker serves static assets through the `ASSETS` binding and handles `/api/pack` with a range proxy for the public map packs. The custom domain `quaver.lunai.monster` is configured as a route (fallback: `quaver-web.gustavocluna81.workers.dev`).
 
-## Telas
+## Screens
 
-- **HOME** — menu vertical estilo nativo (`SINGLE PLAYER`, `DOWNLOAD SONGS`, `SKINS`, `OPTIONS`, `SOURCE CODE`), logo oficial e atalhos.
-- **MAPS** — song select no layout nativo em duas colunas, com animações:
-  - **Barra superior**: artista/título, dificuldade selecionada, modo, duração, BPM, LNs %, NPS e contagem de mapas; busca e filtros de modo, origem e ordenação.
-  - **Lista à direita**: rows com banner no estilo nativo (a row selecionada expande ~50 px com easing, banner acende, hover overlay, scroll suave OutQuint). Clicar numa row (ou `Enter`) seleciona; clicar de novo / `Enter` de novo desliza para o painel de **dificuldades** (transição de 450 ms), com rating colorido, notas, LNs, BPM, duração, NPS e selo de disponibilidade. Clicar na dificuldade selecionada / `Enter` inicia o mapa; `Esc` volta.
-  - **Painel esquerdo**: `LEADERBOARD` com o ranking **Global real** da API do Quaver para o chart selecionado (top 12: grade, avatar, país, score, accuracy, rating) e `PERSONAL BEST` com o melhor score local salvo no navegador. O botão `VIEW MAP` alterna para o painel de prévia do mapa (banner, descrição, mapper, disponibilidade e controls de preview).
-  - **Preview automático em loop**: ao clicar/selecionar qualquer música, o preview de áudio oficial toca sozinho em loop (com troca suave ao mudar de mapa) e para ao sair do song select ou iniciar o jogo. O botão `PLAY PREVIEW`/`STOP PREVIEW` pausa/retoma manualmente.
-  - **Type-to-search**: começar a digitar em qualquer lugar do song select já foca a busca e pesquisa automaticamente; `/` foca a busca. `Load more` acrescenta apenas as novas linhas, sem repetir a animação de entrada.
-  - **Oficiais**: 11 mapsets padrão do Quaver (4K/7K, 8 dificuldades cada), com download automático do `Quaver.Resources` (jsDelivr/raw).
-  - **Comunidade**: catálogo ao vivo da API v2 oficial (`api.quavergame.com`), com busca, filtro 4K/7K, origem, ordenação (mais jogados, recentes, antigos, A–Z) e scroll infinito.
-  - **Biblioteca local**: qualquer `.qp` arrastado para a janela entra na lista e toca na hora (sem botão de upload).
-- **SKINS** — seção com abas **Official noteskins** (**Circle** padrão — círculos ciano nas faixas externas e brancos nas duas faixas do meio no 4K —, **Bar** e **Arrow**, baixadas do `Quaver.Resources`) e **Community skins** (**Quixotic**, **Log-Skin** e **mach2**, carregadas dos repositórios GitHub dos autores, com links para as páginas originais na Steam Workshop). Tudo é cacheado no `localStorage`, aplicado imediatamente no gameplay, com preview 4K/7K e fallback procedural se o download falhar.
-- **OPTIONS** — velocidade de scroll de **10 a 100** (padrão **25**), offset de áudio, volume, auto-pausa ao perder foco, além de remapeamento de teclas por modo (com detecção de duplicatas e restaurar padrão). Navegação por teclado: `↑`/`↓` escolhem o slider, `←`/`→` ajustam o valor (o mouse/drag também funciona), `Esc` fecha.
-- **RESULTS** — tela de resultados **Overview** no layout nativo do Quaver: header com banner do mapa, avatar, música/dificuldade/mapper, grade grande e abas; linha de metadados; painel de score (Max Combo, Accuracy, Performance Rating, Ranked Accuracy, Ratio); gráfico de julgamentos com barras e contadores animados (1 s, OutQuint); estatísticas (Mine Miss, Mean, Std. Dev); seletor de gráfico **Deviance / Accuracy / Health / Rating** desenhado em canvas com as mesmas cores, gridlines e áreas do cliente nativo; e footer com `BACK`, `OPTIONS` e `RETRY MAP`.
+- **HOME** — native-style vertical menu (`SINGLE PLAYER`, `DOWNLOAD SONGS`, `SKINS`, `OPTIONS`, `SOURCE CODE`), official logo, tip/news cards, and quick actions.
+- **MAPS** — native two-column song select with animations:
+  - **Header:** artist/title, selected difficulty, mode, length, BPM, LNs %, NPS and map count, plus search and mode/source/sort filters.
+  - **Right list:** banner rows styled after the native client (selected row expands ~50px with easing, banner brightens, hover overlay, OutQuint smooth scrolling). Click a row (or press `Enter`) to select it; click it again / press `Enter` again to slide into the **difficulty pane** (450ms transition) with colored ratings, note/LN counts, BPM, length, NPS and availability badges. Clicking the selected difficulty (or pressing `Enter`) starts the map; `Esc` goes back one level.
+  - **Left panel:** `LEADERBOARD` with the real **Global** ranking from the Quaver API for the selected chart (top 12: grade, avatar, country flag, score, accuracy, rating) and `PERSONAL BEST` with the best local score saved in the browser. The `VIEW MAP` footer button toggles this panel to the map preview (banner, description, mapper, availability, preview controls).
+  - **Auto-looping preview:** selecting any official or community map starts its official audio preview automatically in a loop (switching smoothly between maps) and stops when leaving song select or starting a map. `PLAY PREVIEW` / `STOP PREVIEW` pauses/resumes manually.
+  - **Official maps:** 11 default Quaver mapsets (4K/7K, 8 difficulties each), downloaded automatically from `Quaver.Resources` (jsDelivr/raw).
+  - **Community maps:** live Quaver v2 API catalogue (`api.quavergame.com`) with search, 4K/7K filter, source filter, sort options (most played, newest, oldest, A–Z) and infinite scroll.
+  - **Local library:** drop any `.qp` file anywhere in the window to add it to the list and play it immediately.
+  - **Type-to-search:** just start typing while on MAPS to focus the search box and search automatically; `/` focuses it too. `Load more` only appends new rows, without replaying the entrance animation.
+- **JUKEBOX** — auto-playing preview jukebox:
+  - Opening the tab immediately starts playing the queue (resumes the last played track if there is one, otherwise starts at track 1) and keeps advancing automatically through the queue in a loop.
+  - Tracks are official mapsets plus the top 50 played community mapsets (deduplicated), using official audio preview clips.
+  - Now Playing panel with blurred map art background, cover, title, artist, mapper, source, progress bar (click to seek), previous/play-pause/next, shuffle and volume (synced with the Music Volume setting).
+  - Queue panel with cover thumbnails, title/artist/mapper, map length, animated equalizer on the active track, live search filter and click-to-play. Leaving the Jukebox pauses playback; returning resumes it automatically.
+- **SKINS** — **Official noteskins** (default **Circle** — cyan outer lanes and white circles in the two middle 4K lanes — plus **Bar** and **Arrow**, downloaded from `Quaver.Resources`) and **Community skins** (**Quixotic**, **Log-Skin** and **mach2**, loaded from the authors' GitHub repositories with links to their Steam Workshop pages). Everything is cached in `localStorage`, applied immediately in gameplay, with 4K/7K previews and a procedural fallback if a download fails.
+- **OPTIONS** — scroll speed from **10 to 100** (default **50**), audio offset, music volume, auto-pause on focus loss, and per-mode key rebinding (duplicate detection and reset to defaults). Keyboard navigation: `↑`/`↓` select a slider, `←`/`→` adjust its value (mouse/drag works too), `Esc` closes. Works from the HOME, MAPS, SKINS and RESULTS footers.
+- **RESULTS** — native-style Overview screen:
+  - Header with map banner, avatar, song title/difficulty/mapper, large grade, `Overview`/`Multiplayer` tabs, tab selector bar and `NONE` modifier badge.
+  - Metadata row (`Played by`, `Played on`, `Judgement Preset: Standard`).
+  - Score panel: Max Combo, Accuracy, Performance Rating, Ranked Accuracy, Ratio.
+  - Animated judgement graph (1s OutQuint count and bar animations) with native icons/colors, plus `Mine Miss`, `Mean` and `Std. Dev` timing stats.
+  - Graph selector with **Deviance / Accuracy / Health / Rating** drawn on canvas with the native colors, grid lines, filled areas/dots and axis labels.
+  - Footer with `BACK`, `OPTIONS` and `RETRY MAP`.
 
-## Download dos mapas da comunidade
+## Downloading community maps
 
-A API pública do Quaver não permite baixar `.qp` de terceiros sem sessão do site. Para contornar isso sem login, o app usa os **pacotes públicos "All Ranked"** (playlist #1297 no site do Quaver, hospedados no Google Drive):
+Quaver's public API does not allow downloading other people's `.qp` files without a website session. To work around this without login, the app uses the **public "All Ranked" bulk packs** (Quaver playlist #1297 on Google Drive):
 
-| Pacote | Tamanho |
+| Pack | Size |
 | --- | --- |
-| 4K Part 1–4 | ~4,8 GB cada |
-| 7K | ~4,8 GB |
+| 4K Part 1–4 | ~4.8 GB each |
+| 7K | ~4.8 GB |
 
-- O app lê apenas o **diretório central** de cada ZIP (via HTTP Range) e monta um índice local com **3.827 mapset IDs** únicos (`<mapsetId> - <mapId>.qp`), cacheado no `localStorage`.
-- Ao tocar um mapa marcado **DIRECT**, baixa apenas o trecho do `.qp` selecionado usando Range + `DecompressionStream('deflate-raw')` (com fallback JSZip) através de `/api/pack` — o Google Drive bloqueia requisições cross-origin do navegador, por isso o proxy é necessário.
-- Mapas novos que ainda não entraram nos pacotes (ou unranked) aparecem como **SITE ONLY**: o botão vira **OPEN SITE ↗** e abre a página do mapa em `quavergame.com`. Depois de baixar o `.qp` por lá, basta arrastá-lo para esta janela.
-- **LOGIN WITH STEAM**: abre um diálogo explicando o fluxo e oferece o link `https://quavergame.com/login/steam` para baixar os mapas restantes no site oficial (não há OAuth próprio; o Quaver exige a sessão do site para downloads).
+- The app reads only each ZIP's **central directory** through HTTP Range requests and builds a local index of **3,827 unique mapset IDs** (`<mapsetId> - <mapId>.qp`), cached in `localStorage`.
+- When playing a map marked **DIRECT**, it downloads only the required `.qp` entry using Range requests and inflates it with `DecompressionStream('deflate-raw')` (JSZip fallback) through `/api/pack`; Google Drive blocks cross-origin browser requests, hence the proxy.
+- Newer community maps not yet in those packs (or unranked ones) are marked **SITE ONLY**: the play button becomes **OPEN SITE**, opening the map page on `quavergame.com`. After downloading the `.qp` there, drag it into this window.
+- **LOGIN WITH STEAM** opens a dialog explaining the limitation and links to `https://quavergame.com/login/steam` so users can download the remaining mapsets on the official website (the official developer application flow is currently unavailable, so direct download via OAuth is not offered).
 
-Ao publicar em hospedagem estática (ex.: Cloudflare Pages), replique `/api/pack` como um Worker/Function para manter o download direto funcionando em produção.
+## Controls
 
-## Controles padrão
-
-| Modo | Teclas |
+| Mode | Default keys |
 | --- | --- |
-| 4K | `D` `F` `J` `K` |
+| 4K | `A` `S` `K` `L` |
 | 7K | `S` `D` `F` `Space` `J` `K` `L` |
 
-**Home:** `↑`/`↓` (ou `←`/`→`) escolhem `SINGLE PLAYER`, `DOWNLOAD SONGS`, `SKINS`, `OPTIONS` ou `SOURCE CODE`; `Enter` ativa.
+**HOME:** `↑`/`↓` (or `←`/`→`) select a menu item, `Enter` activates it. The top bar (`HOME`, `MAPS`, `JUKEBOX`, `SKINS`) stays clickable while OPTIONS/LOGIN dialogs are open: clicking a tab closes the dialog and navigates.
 
-**Song select:** `↑`/`↓` (ou `←`/`→`) navegam, `Enter` abre as dificuldades / inicia a selecionada, `Esc` volta um nível (dificuldades → mapsets → preview → home), começar a digitar em qualquer lugar pesquisa na hora (ou `/` foca a busca), `VIEW MAP` alterna a prévia.
+**MAPS:** `↑`/`↓` (or `←`/`→`) navigate, `Enter` opens difficulties / starts the selected chart, `Esc` goes back (difficulties → mapsets → preview → home), start typing anywhere to search or press `/`.
 
-**Jogo:** `Esc` pausa/retoma. O menu de pausa é o nativo do Quaver (`pause-background.png` + botões `CONTINUE` / `RETRY` / `BACK`): `↑`/`↓` escolhem, `Enter` confirma, `Esc` continua, `` ` `` (Backquote) reinicia. Hover do mouse também seleciona e clica.
+**JUKEBOX:** `Space` toggles play/pause, `←`/`→` previous/next track, `Esc` goes home. The progress bar is clickable to seek.
 
-**Options:** `↑`/`↓` mudam o slider selecionado, `←`/`→` ajustam o valor, `Esc` fecha.
+**OPTIONS:** `↑`/`↓` select a slider, `←`/`→` adjust it, `PageUp`/`PageDown` step by 5, `Esc` closes.
 
-**Resultados:** `Enter` joga de novo (Retry), `Esc` volta ao song select; o dropdown `Graph:` alterna entre os quatro gráficos.
+**Gameplay:** `Esc` pauses/resumes. The pause menu uses the native Quaver assets (`pause-background.png` + `CONTINUE` / `RETRY` / `BACK` buttons): `↑`/`↓` choose, `Enter` confirms, `Esc` continues, `` ` `` restarts. Results: `Enter` retries, `Esc` returns to song select; the graph selector switches between the four result graphs.
 
-Tudo (velocidade, offset, volume, skin, teclas, auto-pausa e melhores scores locais) fica salvo no `localStorage`.
+Settings (speed, offset, volume, skin, keys, local best scores, jukebox last track/shuffle) are saved in `localStorage`.
 
-## Regras e engine
+## Rules and engine
 
-- **Relógio**: `songTimeMs = (audioContext.currentTime - startTime) * 1000`, com `decodeAudioData`, 2 s de preparação, pausa/retomada reancorando o `AudioContext` e auto-pausa ao perder foco/aba.
-- **Julgamentos (Quaver Standard)**: Marvelous ±18 ms · Perfect ±43 ms · Great ±76 ms · Good ±106 ms · Okay ±127 ms · Miss >127 ms. Long notes valem 2 julgamentos, com janelas de release 1,5× e segurar até o fim garante pelo menos Good.
-- **Score/accuracy**: fórmulas do `ScoreProcessorKeys` (score máximo 1.000.000 com multiplicador de combo; pesos de accuracy 100 / 98,25 / 65 / 25 / −100 / −50, piso em 0%).
-- **Render**: pista centralizada 4K/7K, downscroll, notas e LN heads/caudas, receptores com texturas nativas da skin ativa, background com dim, HUD nativo (score, rating, grade, accuracy, KPS, combo, julgamento, health bar, tempo decorrido/restante).
-- **Hitsound**: som de acerto nativo (`Quaver.Resources/SFX/Gameplay/sound-hit.wav`) tocado bem baixo (ganho fixo de 0.08) a cada nota acertada; falhas e releases de LN não disparam o som.
-- **Performance**: 60 FPS estáveis (testado a 1440×900 em DPR 1/2 e 1920×1080).
+- **Clock:** `songTimeMs = (audioContext.currentTime - startTime) * 1000`, with `decodeAudioData`, 2s lead-in, pause/resume re-anchoring, and auto-pause on focus loss.
+- **Judgements (Quaver Standard):** Marvelous ±18 ms · Perfect ±43 ms · Great ±76 ms · Good ±106 ms · Okay ±127 ms · Miss >127 ms. Long notes count as two judgements with 1.5× release windows; holding to the end guarantees at least Good.
+- **Score / accuracy:** Quaver's `ScoreProcessorKeys` formulas (max score 1,000,000 with combo multiplier; accuracy weights 100 / 98.25 / 65 / 25 / −100 / −50, floored at 0%).
+- **Rendering:** centered 4K/7K playfield, downscroll, notes and LN heads/tails, receptors with the active skin's textures, dimmed background, native HUD (score, rating, grade, accuracy, KPS, combo, judgement, health bar, elapsed/remaining time).
+- **Hitsound:** native `sound-hit.wav` from `Quaver.Resources`, played very quietly (gain 0.08) on each successful hit; misses and LN releases are silent.
+- **Performance:** steady 60 FPS (tested at 1440×900 DPR 1/2 and 1920×1080).
 
-## Estrutura
+## Project structure
 
 ```
 quaver-web/
-├── index.html              # app completo (HTML + CSS + JS embutidos)
-├── dev-server.mjs          # servidor local estático + proxy Range /api/pack
+├── index.html              # complete app (HTML + CSS + JS inlined)
+├── dev-server.mjs          # local static server + /api/pack range proxy
 ├── cloudflare/
-│   ├── worker.mjs          # Worker: assets estáticos + /api/pack em produção
+│   ├── worker.mjs          # production Worker: static assets + /api/pack
 │   └── deploy.mjs          # stage + `wrangler deploy`
 ├── .gitignore
 └── README.md
 ```
 
-Produção: https://quaver.lunai.monster (Worker `quaver-web`; fallback `quaver-web.gustavocluna81.workers.dev`).
+Production: https://quaver.lunai.monster (Worker `quaver-web`; fallback `quaver-web.gustavocluna81.workers.dev`).
 
-## Créditos
+## Credits
 
-Projeto fan-made, sem afiliação com a Quaver Team. Quaver é open-source (MPL-2.0). Mapas oficiais, skins oficiais, texturas, sons e ícones pertencem a [Quaver.Resources](https://github.com/Quaver/Quaver.Resources); mapas da comunidade pertencem aos seus criadores e são listados pela API pública do Quaver.
+Fan-made project, not affiliated with the Quaver Team. Quaver is open-source (MPL-2.0). Official maps, official skins, textures, sounds and icons belong to [Quaver.Resources](https://github.com/Quaver/Quaver.Resources); community maps belong to their creators and are listed through the public Quaver API.
 
-Community skins: [Quixotic](https://github.com/danatationn/Quixotic) por danatationn (WTFPL · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3119237347)); [Log-Skin](https://github.com/lowgain/log-skin) por lowgain; [mach2](https://github.com/prank855/mach2) por prank855 ([Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=2551597268)). Créditos e licenças pertencem aos respectivos autores.
+Community skins: [Quixotic](https://github.com/danatationn/Quixotic) by danatationn (WTFPL · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3119237347)); [Log-Skin](https://github.com/lowgain/log-skin) by lowgain; [mach2](https://github.com/prank855/mach2) by prank855 ([Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=2551597268)). All credits and licenses belong to their respective authors.
