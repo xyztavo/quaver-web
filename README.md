@@ -2,7 +2,7 @@
 
 A browser player for **Quaver `.qp` mapsets** (4K and 7K) with an interface that follows the native client: flat dark theme (`#181818`), `triangles.png` background, 1px cyan borders, Inter font, and official icons/textures/logo from [Quaver.Resources](https://github.com/Quaver/Quaver.Resources).
 
-Built as a single [`index.html`](./index.html) using **vanilla JavaScript + Canvas 2D + Web Audio API**. JSZip and js-yaml are loaded from CDN (jsDelivr, with automatic fallbacks).
+Built with plain HTML, CSS and **vanilla JavaScript modules** (Canvas 2D + Web Audio API), with no build step. JSZip and js-yaml are loaded from CDN (jsDelivr, with automatic fallbacks).
 
 **Live:** https://quaver.lunai.monster/ · **Source:** https://github.com/xyztavo/quaver-web
 
@@ -101,14 +101,31 @@ Settings (speed, offset, volume, skin, keys, local best scores, jukebox last tra
 
 ```
 quaver-web/
-├── index.html              # complete app (HTML + CSS + JS inlined)
-├── dev-server.mjs          # local static server + /api/pack range proxy
+├── index.html              # markup only (loads css/style.css and the js modules in order)
+├── css/
+│   └── style.css           # full native-style theme and layout
+├── js/
+│   ├── official-data.js    # official mapset metadata (11 mapsets + charts)
+│   ├── core.js             # constants, settings, utilities, shared UI helpers
+│   ├── audio.js            # Web Audio engine (song clock, hitsound, volume)
+│   ├── packs.js            # public bulk map-pack index + Range downloads
+│   ├── skins.js            # official/community skins manager + preview renderer
+│   ├── loader.js           # .qp parser (JSZip + js-yaml)
+│   ├── game.js             # Canvas 2D gameplay engine, HUD, scoring, input
+│   ├── app.js              # app controller: HOME/MAPS/JUKEBOX/SKINS/options/results
+│   └── boot.js             # CDN fallbacks + initialization
+├── assets/
+│   ├── favicon-32x32.png
+│   └── apple-touch-icon.png
 ├── cloudflare/
 │   ├── worker.mjs          # production Worker: static assets + /api/pack
 │   └── deploy.mjs          # stage + `wrangler deploy`
+├── dev-server.mjs          # local static server + /api/pack range proxy
 ├── .gitignore
 └── README.md
 ```
+
+The JS files are plain classic scripts loaded in dependency order and share the top-level scope (no bundler required); `cloudflare/deploy.mjs` copies `index.html`, `css/`, `js/` and `assets/` into the Worker's assets directory.
 
 Production: https://quaver.lunai.monster (Worker `quaver-web`; fallback `quaver-web.gustavocluna81.workers.dev`).
 

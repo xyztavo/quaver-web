@@ -1,0 +1,1156 @@
+'use strict';
+
+// ============================================================
+// Game engine — Canvas 2D, native Quaver HUD & scoring
+// ============================================================
+
+const Game = (() => {
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const bgCanvas = document.createElement('canvas');
+  const bgCtx = bgCanvas.getContext('2d', { alpha: false });
+  const TAU = Math.PI * 2;
+  let bgDirty = true;
+
+  // Geometry (CSS pixels)
+  let viewW = 1, viewH = 1, dpr = 1;
+  let laneCount = 4;
+  let laneW = 80, totalW = 320, laneX = 0, hitLineY = 600;
+  let noteW = 64, noteH = 25;
+  let laneColors = LANE_COLORS[4].slice();
+  let laneTheme = getLaneTheme(4);
+  let scrollFactor = 0.45, lookaheadMs = 2000;
+
+  // Run data
+  let chart = null;
+  let notes = [];
+  let laneNotes = [];
+  let cursors = [];
+  let activeHolds = [];
+  let bindings = [];
+  let keyToLane = new Map();
+  const heldKeys = new Set();
+  let bgImage = null;
+  let skinPack = null;
+  let runToken = 0;
+  let rafId = 0;
+  let running = false;
+  let lastFrameTs = 0;
+  let g = null;
+
+  // ------------------------------------------------------------
+  // Drawing helpers
+  // ------------------------------------------------------------
+
+  function rr(x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+  }
+
+  function drawCoverImage(c, img, W, H) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    const ir = iw / ih;
+    const cr = W / H;
+    let dw, dh, dx, dy;
+    if (ir > cr) { dh = H; dw = H * ir; dx = (W - dw) / 2; dy = 0; }
+    else { dw = W; dh = W / ir; dx = 0; dy = (H - dh) / 2; }
+    c.drawImage(img, dx, dy, dw, dh);
+  }
+
+  function useTextures() {
+    return Boolean(skinPack && skinPack.hasMode(laneCount));
+  }
+
+  function receptorHalfHeight() {
+    if (useTextures() && g) {
+      if (g.skinId === 'bar') return laneW * 0.714;
+      if (g.skinId === 'arrow') return laneW * 0.45;
+      if (skinPack && skinPack.custom) return laneW * 0.44;
+      return laneW * 0.42;
+    }
+    return laneW * 0.38;
+  }
+
+  function setupGeometry() {
+    viewW = Math.max(320, window.innerWidth || 1280);
+    viewH = Math.max(360, window.innerHeight || 720);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pxW = Math.round(viewW * dpr);
+    const pxH = Math.round(viewH * dpr);
+    if (canvas.width !== pxW) canvas.width = pxW;
+    if (canvas.height !== pxH) canvas.height = pxH;
+
+    const widthCap = (viewW * 0.92) / laneCount;
+    laneW = laneCount === 4 ? clamp(viewH * 0.122, 60, 132) : clamp(viewH * 0.076, 38, 84);
+    laneW = Math.min(laneW, widthCap);
+    totalW = laneW * laneCount;
+    laneX = Math.round((viewW - totalW) / 2);
+
+    const halfFactor = g && g.skinId === 'bar' ? 0.72 : g && g.skinId === 'arrow' ? 0.45 : (skinPack && skinPack.custom) ? 0.45 : 0.40;
+    hitLineY = Math.round(viewH - Math.max(84, laneW * halfFactor + 44));
+    noteW = laneW * 0.82;
+    noteH = noteW / 2.56;
+    laneTheme = getLaneTheme(laneCount);
+    laneColors = [];
+    for (let i = 0; i < laneCount; i++) {
+      const fallbackPalette = (g && g.skinId === 'circle') ? CIRCLE_COLORS[laneCount] : LANE_COLORS[laneCount];
+      laneColors.push(skinPack && useTextures() ? skinPack.laneColor(laneCount, i) : fallbackPalette[i]);
+    }
+    scrollFactor = g ? g.scrollFactor : 0.45;
+    lookaheadMs = (hitLineY + 160) / Math.max(0.05, scrollFactor);
+    bgDirty = true;
+  }
+
+  function computeSummedScore(total) {
+    const maxMultiplierCount = 150;
+    const step = 10;
+    let sum = 0;
+    for (let i = 1; i <= total && i < maxMultiplierCount; i++) sum += 100 + step * Math.floor(i / step);
+    if (total >= maxMultiplierCount) sum += (total - (maxMultiplierCount - 1)) * (100 + maxMultiplierCount);
+    return sum;
+  }
+
+  function makeRuntime(speed, offsetMs, bindingsSnapshot, skinId, rating) {
+    const total = chart.totalJudgements;
+    return {
+      phase: 'starting',
+      rawTime: -LEAD_IN_SECONDS * 1000,
+      playTime: -LEAD_IN_SECONDS * 1000 + offsetMs,
+      pauseRawMs: 0,
+      resuming: false,
+      speed,
+      offsetMs,
+      bindings: bindingsSnapshot,
+      skinId: skinId || 'circle',
+      rating: (rating === null || rating === undefined || rating === '') ? null : (Number.isFinite(Number(rating)) ? Number(rating) : null),
+      scrollFactor: speed * SCROLL_SPEED_BASE / 1000,
+      stats: { marvelous: 0, perfect: 0, great: 0, good: 0, okay: 0, miss: 0 },
+      processed: 0,
+      accSum: 0,
+      accuracy: 100,
+      combo: 0,
+      maxCombo: 0,
+      comboPopAt: 0,
+      comboBreakAt: 0,
+      multiplierCount: 0,
+      scoreCount: 0,
+      score: 0,
+      summedScore: computeSummedScore(total),
+      total,
+      health: 100,
+      hitTimes: [],
+      hitStats: [],
+      history: [],
+      flashes: new Array(laneCount).fill(0),
+      particles: [],
+      lastJudgement: null,
+      serial: 0,
+      endRawMs: 0
+    };
+  }
+
+  // ------------------------------------------------------------
+  // Lifecycle
+  // ------------------------------------------------------------
+
+  async function start(opts) {
+    const token = ++runToken;
+    stopLoop();
+    AudioEngine.stopSource();
+
+    chart = opts.chart;
+    laneCount = chart.laneCount;
+    skinPack = opts.skinPack || null;
+    const requestedBindings = opts.settings && opts.settings.bindings ? opts.settings.bindings[modeKey(laneCount)] : null;
+    bindings = (Array.isArray(requestedBindings) && requestedBindings.length === laneCount
+      ? requestedBindings
+      : DEFAULT_BINDINGS[modeKey(laneCount)]).slice();
+    keyToLane = new Map();
+    bindings.forEach((code, lane) => keyToLane.set(code, lane));
+    heldKeys.clear();
+
+    notes = chart.notes.map(n => ({
+      lane: n.lane, start: n.start, end: n.end, isLN: n.isLN, status: 0, autoHold: false
+    }));
+    laneNotes = Array.from({ length: laneCount }, () => []);
+    for (const n of notes) laneNotes[n.lane].push(n);
+    cursors = new Array(laneCount).fill(0);
+    activeHolds = Array.from({ length: laneCount }, () => []);
+
+    bgImage = null;
+    bgDirty = true;
+    if (opts.bgPromise && typeof opts.bgPromise.then === 'function') {
+      opts.bgPromise.then(img => {
+        if (img && token === runToken) { bgImage = img; bgDirty = true; }
+      }).catch(() => { /* no background */ });
+    }
+
+    g = makeRuntime(
+      opts.settings.speed, opts.settings.offsetMs, bindings.slice(),
+      opts.settings.skin || 'bar', opts.rating
+    );
+
+    AudioEngine.setTrack(opts.buffer);
+    AudioEngine.setVolume(opts.settings.volume);
+    AudioEngine.loadHitsound().catch(() => {});
+
+    g.endRawMs = Math.max(AudioEngine.getBufferDurationMs(), chart.lastTime + 250) + 600 + Math.max(0, g.offsetMs);
+    setupGeometry();
+
+    await AudioEngine.playFrom(-LEAD_IN_SECONDS);
+    if (token !== runToken) return;
+    g.phase = 'playing';
+    lastFrameTs = performance.now();
+    startLoop();
+  }
+
+  function stop() {
+    runToken++;
+    stopLoop();
+    AudioEngine.stopSource();
+    heldKeys.clear();
+    g = null;
+    chart = null;
+    notes = [];
+    laneNotes = [];
+    activeHolds = [];
+    cursors = [];
+    bgImage = null;
+    skinPack = null;
+  }
+
+  function pause() {
+    if (!g || g.phase !== 'playing') return false;
+    const pausedRaw = AudioEngine.pauseTimeMs();
+    g.pauseRawMs = pausedRaw;
+    g.rawTime = pausedRaw;
+    g.playTime = pausedRaw + g.offsetMs;
+    g.phase = 'paused';
+    stopLoop();
+    render();
+    return true;
+  }
+
+  async function resume() {
+    if (!g || g.phase !== 'paused' || g.resuming) return false;
+    g.resuming = true;
+    const token = runToken;
+    for (let lane = 0; lane < laneCount; lane++) {
+      const keyDown = heldKeys.has(bindings[lane]);
+      for (const n of activeHolds[lane]) if (!keyDown) n.autoHold = true;
+    }
+    try {
+      await AudioEngine.playFrom(g.pauseRawMs / 1000);
+    } catch (e) {
+      g.resuming = false;
+      return false;
+    }
+    if (token !== runToken || !g || g.phase !== 'paused') {
+      if (g) g.resuming = false;
+      return false;
+    }
+    g.resuming = false;
+    g.phase = 'playing';
+    lastFrameTs = performance.now();
+    startLoop();
+    return true;
+  }
+
+  function clearHeldKeys() { heldKeys.clear(); }
+
+  // ------------------------------------------------------------
+  // Loop
+  // ------------------------------------------------------------
+
+  function startLoop() {
+    stopLoop();
+    running = true;
+    lastFrameTs = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function stopLoop() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  function frame(ts) {
+    if (!running) return;
+    rafId = 0;
+    if (!g || g.phase !== 'playing') { running = false; return; }
+    const dt = Math.min(0.05, Math.max(0, (ts - lastFrameTs) / 1000));
+    lastFrameTs = ts;
+    update(dt);
+    if (g && g.phase === 'playing') {
+      render();
+      rafId = requestAnimationFrame(frame);
+    } else {
+      running = false;
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Judgement & scoring (Quaver ScoreProcessorKeys rules)
+  // ------------------------------------------------------------
+
+  function judgePressDelta(delta) {
+    const abs = Math.abs(delta);
+    if (abs <= JUDGEMENTS.marvelous.window) return 'marvelous';
+    if (abs <= JUDGEMENTS.perfect.window) return 'perfect';
+    if (abs <= JUDGEMENTS.great.window) return 'great';
+    if (abs <= JUDGEMENTS.good.window) return 'good';
+    if (abs <= JUDGEMENTS.okay.window) return 'okay';
+    return null;
+  }
+
+  function judgeReleaseDiff(diff) {
+    if (diff > RELEASE_WINDOW_OKAY) return 'good';
+    const abs = Math.abs(diff);
+    if (abs <= JUDGEMENTS.marvelous.releaseWindow) return 'marvelous';
+    if (abs <= JUDGEMENTS.perfect.releaseWindow) return 'perfect';
+    if (abs <= JUDGEMENTS.great.releaseWindow) return 'great';
+    if (abs <= JUDGEMENTS.good.releaseWindow) return 'good';
+    if (abs <= RELEASE_WINDOW_OKAY) return 'good';
+    return 'miss';
+  }
+
+  const HEALTH_DELTA = { marvelous: 0.55, perfect: 0.45, great: 0.25, good: -2.5, okay: -4.5, miss: -5.5 };
+
+  function applyJudgement(j) {
+    if (!g) return;
+    const meta = JUDGEMENTS[j];
+    g.stats[j] += 1;
+    g.processed += 1;
+    g.accSum += meta.acc;
+    g.accuracy = g.processed > 0 ? Math.max(g.accSum / g.processed, 0) : 100;
+    g.hitTimes.push(performance.now() / 1000);
+    if (g.hitTimes.length > 64) g.hitTimes.splice(0, g.hitTimes.length - 64);
+    g.health = clamp(g.health + (HEALTH_DELTA[j] || 0), 0, 100);
+
+    if (j === 'miss') {
+      g.multiplierCount = Math.max(0, g.multiplierCount - 20);
+      g.combo = 0;
+      g.comboBreakAt = performance.now();
+    } else {
+      if (j === 'good') g.multiplierCount = Math.max(0, g.multiplierCount - 10);
+      else g.multiplierCount = Math.min(150, g.multiplierCount + 1);
+      g.combo += 1;
+      if (g.combo > g.maxCombo) g.maxCombo = g.combo;
+      g.comboPopAt = performance.now();
+    }
+
+    const multIndex = Math.floor(g.multiplierCount / 10);
+    g.scoreCount += meta.score + multIndex * 10;
+    g.score = g.summedScore > 0 ? Math.min(1000000, Math.floor(1000000 * g.scoreCount / g.summedScore)) : 0;
+
+    // History for the native results graphs (accuracy / health / rating over song time).
+    if (g.history.length < 20000) g.history.push({ t: g.playTime, acc: g.accuracy, health: g.health });
+  }
+
+  function registerHit(j, lane, opts = {}) {
+    if (!g) return;
+    g.lastJudgement = { key: j, at: performance.now(), release: Boolean(opts.release), serial: ++g.serial };
+    g.flashes[lane] = 1;
+    // Statistics for the native deviance graph / hit stats (mean + std. dev).
+    if (g.hitStats.length < 20000) {
+      g.hitStats.push({
+        t: Number.isFinite(opts.at) ? opts.at : g.playTime,
+        dev: (opts.deviance !== undefined && opts.deviance !== null && Number.isFinite(Number(opts.deviance))) ? Number(opts.deviance) : null,
+        j,
+        release: Boolean(opts.release),
+        miss: j === 'miss'
+      });
+    }
+    if (j !== 'miss') {
+      spawnParticles(lane, j);
+      if (!opts.release) AudioEngine.playHitsound();
+    }
+  }
+
+  function spawnParticles(lane, j) {
+    const color = laneColors[lane] || '#ffffff';
+    const cx = laneX + lane * laneW + laneW / 2;
+    const counts = { marvelous: 8, perfect: 6, great: 5, good: 3, okay: 2, miss: 0 };
+    const count = counts[j] || 0;
+    for (let i = 0; i < count; i++) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.0;
+      const speed = 80 + Math.random() * 210;
+      const life = 0.24 + Math.random() * 0.28;
+      const colors = [color, '#ffffff', JUDGEMENTS[j].color];
+      g.particles.push({
+        x: cx + (Math.random() - 0.5) * laneW * 0.5,
+        y: hitLineY + (Math.random() - 0.5) * 6,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 20,
+        life, maxLife: life,
+        size: 1.4 + Math.random() * 2,
+        color: colors[i % colors.length]
+      });
+    }
+    if (g.particles.length > 260) g.particles.splice(0, g.particles.length - 260);
+  }
+
+  function finishHold(n, lane, j, opts = {}) {
+    if (!n || n.status !== 1) return;
+    n.status = 2;
+    const holds = activeHolds[lane];
+    const idx = holds.indexOf(n);
+    if (idx !== -1) holds.splice(idx, 1);
+    applyJudgement(j);
+    registerHit(j, lane, {
+      release: true,
+      auto: Boolean(opts.auto),
+      deviance: opts.deviance,
+      at: n.end
+    });
+  }
+
+  function processMisses(t) {
+    for (let lane = 0; lane < laneCount; lane++) {
+      const arr = laneNotes[lane];
+      while (cursors[lane] < arr.length) {
+        const n = arr[cursors[lane]];
+        if (n.status !== 0) { cursors[lane]++; continue; }
+        if (t > n.start + WINDOW_OKAY) {
+          n.status = 3;
+          cursors[lane]++;
+          if (n.isLN) {
+            applyJudgement('miss');
+            applyJudgement('miss');
+          } else {
+            applyJudgement('miss');
+          }
+          registerHit('miss', lane, { at: n.start, deviance: null });
+        } else {
+          break;
+        }
+      }
+    }
+  }
+
+  function update(dt) {
+    if (!g || g.phase !== 'playing') return;
+    g.rawTime = AudioEngine.getSongTimeMs();
+    g.playTime = g.rawTime + g.offsetMs;
+    const t = g.playTime;
+
+    for (let i = 0; i < laneCount; i++) {
+      if (g.flashes[i] > 0) g.flashes[i] = Math.max(0, g.flashes[i] - dt * 5.6);
+    }
+
+    processMisses(t);
+
+    for (let lane = 0; lane < laneCount; lane++) {
+      const holds = activeHolds[lane];
+      if (!holds.length) continue;
+      const keyDown = heldKeys.has(bindings[lane]);
+      for (let i = holds.length - 1; i >= 0; i--) {
+        const n = holds[i];
+        if (n.status !== 1) { holds.splice(i, 1); continue; }
+        if (!n.autoHold && !keyDown) n.autoHold = true;
+        if (t > n.end + RELEASE_WINDOW_OKAY) finishHold(n, lane, 'good', { auto: true, deviance: (t - n.end) / 1.5 });
+      }
+    }
+
+    const particles = g.particles;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 920 * dt;
+      p.vx *= Math.max(0, 1 - 1.6 * dt);
+    }
+
+    if (g.rawTime >= g.endRawMs) finish();
+  }
+
+  function finish() {
+    if (!g || g.phase !== 'playing') return;
+    g.rawTime = AudioEngine.getSongTimeMs();
+    g.playTime = g.rawTime + g.offsetMs;
+
+    for (let lane = 0; lane < laneCount; lane++) {
+      while (cursors[lane] < laneNotes[lane].length) {
+        const n = laneNotes[lane][cursors[lane]++];
+        if (n.status === 0) {
+          n.status = 3;
+          if (n.isLN) { applyJudgement('miss'); applyJudgement('miss'); }
+          else applyJudgement('miss');
+        }
+      }
+      for (const n of activeHolds[lane].slice()) {
+        if (n.status === 1) { n.status = 2; applyJudgement('good'); }
+      }
+      activeHolds[lane].length = 0;
+    }
+
+    const snapshot = {
+      chart,
+      stats: { ...g.stats },
+      score: g.score,
+      accuracy: g.accuracy,
+      accSum: g.accSum,
+      processed: g.processed,
+      totalJudgements: g.total,
+      maxCombo: g.maxCombo,
+      combo: g.combo,
+      speed: g.speed,
+      offsetMs: g.offsetMs,
+      skinId: g.skinId,
+      rating: g.rating,
+      songLengthMs: g.endRawMs,
+      hitStats: g.hitStats.slice(),
+      history: g.history.slice(),
+      failed: false
+    };
+    g.phase = 'results';
+    stopLoop();
+    AudioEngine.stopSource();
+    if (window.App && typeof App.onGameFinished === 'function') App.onGameFinished(snapshot);
+  }
+
+  // ------------------------------------------------------------
+  // Input
+  // ------------------------------------------------------------
+
+  function handleKeyDown(code) {
+    if (!g || g.phase !== 'playing') return false;
+    const lane = keyToLane.get(code);
+    if (lane === undefined) return false;
+    if (heldKeys.has(code)) return true;
+    if (AudioEngine.getSongTimeMs() < 0) return true;
+    heldKeys.add(code);
+
+    const t = AudioEngine.getSongTimeMs() + g.offsetMs;
+    g.playTime = t;
+    processMisses(t);
+
+    const arr = laneNotes[lane];
+    if (cursors[lane] < arr.length) {
+      const n = arr[cursors[lane]];
+      if (n && n.status === 0) {
+        const diff = t - n.start;
+        const abs = Math.abs(diff);
+        if (abs <= WINDOW_OKAY) {
+          const j = judgePressDelta(diff);
+          if (n.isLN) {
+            n.status = 1;
+            n.autoHold = false;
+            activeHolds[lane].push(n);
+          } else {
+            n.status = 2;
+          }
+          cursors[lane]++;
+          applyJudgement(j);
+          registerHit(j, lane, { deviance: diff, at: n.start });
+        }
+      }
+    }
+    return true;
+  }
+
+  function handleKeyUp(code) {
+    const lane = keyToLane.get(code);
+    if (lane === undefined) return;
+    heldKeys.delete(code);
+    if (!g || g.phase !== 'playing') return;
+
+    const holds = activeHolds[lane];
+    if (!holds.length) return;
+    const t = AudioEngine.getSongTimeMs() + g.offsetMs;
+    for (let i = holds.length - 1; i >= 0; i--) {
+      const n = holds[i];
+      if (!n || n.status !== 1) continue;
+      if (n.autoHold) continue;
+      const diff = t - n.end;
+      finishHold(n, lane, judgeReleaseDiff(diff), { deviance: diff / 1.5 });
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Render
+  // ------------------------------------------------------------
+
+  function render() {
+    if (!g || !ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+
+    const needW = Math.max(1, Math.round(viewW * dpr));
+    const needH = Math.max(1, Math.round(viewH * dpr));
+    if (bgDirty || bgCanvas.width !== needW || bgCanvas.height !== needH) rebuildBackgroundCache(needW, needH);
+    ctx.drawImage(bgCanvas, 0, 0, viewW, viewH);
+
+    drawLaneGlow();
+    drawNotes();
+    drawReceptors();
+    drawParticles();
+    drawHUD();
+    drawCombo();
+    drawJudgementFeedback();
+    drawCountdown();
+  }
+
+  function rebuildBackgroundCache(pixelW, pixelH) {
+    if (bgCanvas.width !== pixelW) bgCanvas.width = pixelW;
+    if (bgCanvas.height !== pixelH) bgCanvas.height = pixelH;
+    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bgCtx.globalAlpha = 1;
+    bgCtx.globalCompositeOperation = 'source-over';
+    bgCtx.shadowBlur = 0;
+    bgCtx.shadowColor = 'transparent';
+    paintBackground(bgCtx);
+    paintStage(bgCtx);
+    bgDirty = false;
+  }
+
+  function paintBackground(c) {
+    const W = viewW, H = viewH;
+    c.fillStyle = '#151515';
+    c.fillRect(0, 0, W, H);
+    if (bgImage && (bgImage.naturalWidth || bgImage.width)) {
+      drawCoverImage(c, bgImage, W, H);
+      // 75% dim, like the native background filter
+      c.fillStyle = 'rgba(4, 4, 6, 0.75)';
+      c.fillRect(0, 0, W, H);
+    } else {
+      // Native-style dark wallpaper with faint triangle outlines
+      c.fillStyle = '#191919';
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(255,255,255,0.028)';
+      c.lineWidth = 1;
+      const step = 92;
+      for (let row = 0; row * step * 0.86 < H + step; row++) {
+        const y = row * step * 0.86 - step;
+        const offset = (row % 2) * (step / 2);
+        for (let x = -step + offset; x < W + step; x += step) {
+          c.beginPath();
+          c.moveTo(x, y + 26);
+          c.lineTo(x + 24, y + 68);
+          c.lineTo(x + 48, y + 26);
+          c.closePath();
+          c.stroke();
+        }
+      }
+    }
+    const vg = c.createRadialGradient(W / 2, H * 0.46, Math.min(W, H) * 0.22, W / 2, H * 0.5, Math.max(W, H) * 0.8);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.5)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, W, H);
+  }
+
+  function paintStage(c) {
+    const H = viewH;
+    c.fillStyle = 'rgba(20, 20, 20, 0.92)';
+    c.fillRect(laneX, 0, totalW, H);
+    for (let i = 0; i < laneCount; i++) {
+      if (i % 2 === 1) {
+        c.fillStyle = 'rgba(255, 255, 255, 0.013)';
+        c.fillRect(laneX + i * laneW, 0, laneW, H);
+      }
+    }
+    c.fillStyle = 'rgba(255, 255, 255, 0.055)';
+    for (let i = 1; i < laneCount; i++) c.fillRect(Math.round(laneX + i * laneW), 0, 1, H);
+
+    const lx = Math.round(laneX), rx = Math.round(laneX + totalW) - 2;
+    c.fillStyle = '#26dbe9';
+    c.fillRect(lx - 2, 0, 2, H);
+    c.fillRect(rx + 2, 0, 2, H);
+    c.fillStyle = 'rgba(38, 219, 233, 0.14)';
+    c.fillRect(lx - 5, 0, 3, H);
+    c.fillRect(rx + 4, 0, 3, H);
+  }
+
+  function drawLaneGlow() {
+    const beamH = Math.min(hitLineY, 300);
+    for (let i = 0; i < laneCount; i++) {
+      const physically = heldKeys.has(bindings[i]);
+      const holding = activeHolds[i].length > 0;
+      const active = physically || holding;
+      const flash = g.flashes[i] || 0;
+      const strength = (active ? 0.8 : 0) + flash * (active ? 0.4 : 0.9);
+      if (strength <= 0.015) continue;
+      const col = laneColors[i];
+      const lx = laneX + i * laneW;
+      const beam = ctx.createLinearGradient(0, hitLineY, 0, hitLineY - beamH);
+      beam.addColorStop(0, rgba(col, Math.min(0.26, 0.17 * strength)));
+      beam.addColorStop(0.5, rgba(col, Math.min(0.09, 0.055 * strength)));
+      beam.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = beam;
+      ctx.fillRect(lx + 1, hitLineY - beamH, laneW - 2, beamH);
+    }
+  }
+
+  // ---- Skins: note drawing ----
+
+  function drawSheetNote(info, cx, y, size) {
+    const img = info.img;
+    const cellH = img.height / info.rows;
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.rotate(info.rotation);
+    ctx.drawImage(img, 0, info.row * cellH, img.width, cellH, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
+  function drawHeadNote(lane, cx, y) {
+    const color = laneColors[lane];
+    if (useTextures()) {
+      const info = skinPack.note(laneCount, lane);
+      if (info) {
+        if (info.type === 'sheet') {
+          drawSheetNote(info, cx, y, laneW * 0.86);
+        } else if (skinPack.custom) {
+          const iw = info.img.naturalWidth || info.img.width || 1;
+          const ih = info.img.naturalHeight || info.img.height || 1;
+          const w = noteW, h = Math.max(noteW * 0.25, Math.min(noteW * 1.6, noteW * ih / iw));
+          ctx.drawImage(info.img, cx - w / 2, y - h / 2, w, h);
+        } else if (g.skinId === 'circle') {
+          const size = laneW * 0.8;
+          ctx.drawImage(info.img, cx - size / 2, y - size / 2, size, size);
+        } else {
+          const w = noteW, h = noteH;
+          ctx.drawImage(info.img, cx - w / 2, y - h / 2, w, h);
+        }
+        return;
+      }
+    }
+    const w = laneW * 0.78, h = w / 2.56;
+    ctx.fillStyle = color;
+    rr(cx - w / 2, y - h / 2, w, h, 3);
+    ctx.fill();
+  }
+
+  function drawTailNote(lane, cx, y) {
+    const color = laneColors[lane];
+    if (useTextures()) {
+      const img = skinPack.tail(laneCount, lane);
+      if (img) {
+        if (skinPack.custom) {
+          const iw = img.naturalWidth || img.width || 1;
+          const ih = img.naturalHeight || img.height || 1;
+          const w = laneW * 0.62, h = Math.max(w * 0.25, Math.min(w * 1.6, w * ih / iw));
+          ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
+        } else if (g.skinId === 'arrow') {
+          const w = laneW * 0.46, h = w * 122 / 128;
+          const rot = ARROW_STYLE[laneCount].rotations[lane] * Math.PI / 180;
+          ctx.save();
+          ctx.translate(cx, y);
+          ctx.rotate(rot);
+          ctx.drawImage(img, -w / 2, -h / 2, w, h);
+          ctx.restore();
+        } else if (g.skinId === 'circle') {
+          const w = laneW * 0.44, h = w * 234 / 256;
+          ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
+        } else {
+          const w = noteW * 0.88, h = w / 2.56;
+          ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
+        }
+        return;
+      }
+    }
+    const w = laneW * 0.66, h = w / 2.56;
+    ctx.fillStyle = color;
+    rr(cx - w / 2, y - h / 2, w, h, 3);
+    ctx.fill();
+  }
+
+  function drawHoldBody(lane, cx, topY, bottomY, held) {
+    if (bottomY - topY < 1) return;
+    const y0 = Math.max(topY, -40);
+    const y1 = Math.min(bottomY, hitLineY + 20);
+    if (y1 - y0 < 1) return;
+    const color = laneColors[lane];
+    if (useTextures()) {
+      const img = skinPack.body(laneCount, lane);
+      if (img) {
+        const bw = skinPack.custom ? laneW * 0.42 : g.skinId === 'arrow' ? laneW * 0.3 : g.skinId === 'circle' ? laneW * 0.36 : noteW * 0.5;
+        ctx.save();
+        ctx.globalAlpha = held ? 0.96 : 0.86;
+        ctx.drawImage(img, cx - bw / 2, y0, bw, y1 - y0);
+        ctx.restore();
+        if (held) {
+          ctx.fillStyle = rgba(color, 0.2);
+          ctx.fillRect(cx - bw / 2, y0, bw, y1 - y0);
+        }
+        return;
+      }
+    }
+    const bw = laneW * 0.4;
+    ctx.fillStyle = rgba(color, held ? 0.75 : 0.62);
+    ctx.fillRect(cx - bw / 2, y0, bw, y1 - y0);
+  }
+
+  function drawNotes() {
+    const t = g.playTime;
+    const limit = t + lookaheadMs;
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.start > limit) break;
+      if (n.status === 2 || n.status === 3) continue;
+      const cx = laneX + n.lane * laneW + laneW / 2;
+      const headY = hitLineY - (n.start - t) * g.scrollFactor;
+      if (n.status === 0) {
+        if (!n.isLN) {
+          if (headY + noteH < -20) continue;
+          if (headY - noteH > hitLineY + 30) continue;
+          drawHeadNote(n.lane, cx, headY);
+          continue;
+        }
+        const tailY = hitLineY - (n.end - t) * g.scrollFactor;
+        if (headY + noteH < -20) continue;
+        if (tailY - 30 > hitLineY + 30) continue;
+        drawHoldBody(n.lane, cx, tailY, headY, false);
+        drawTailNote(n.lane, cx, tailY);
+        drawHeadNote(n.lane, cx, headY);
+      } else if (n.status === 1) {
+        const tailY = hitLineY - (n.end - t) * g.scrollFactor;
+        if (tailY < hitLineY) drawHoldBody(n.lane, cx, tailY, hitLineY, true);
+        if (tailY < hitLineY + 170) drawTailNote(n.lane, cx, tailY);
+      }
+    }
+  }
+
+  function drawReceptors() {
+    const half = receptorHalfHeight();
+    const labelY = hitLineY + half + 16;
+    for (let i = 0; i < laneCount; i++) {
+      const lx = laneX + i * laneW;
+      const cx = lx + laneW / 2;
+      const color = laneColors[i];
+      const physically = heldKeys.has(bindings[i]);
+      const holding = activeHolds[i].length > 0;
+      const active = physically || holding;
+
+      if (useTextures()) {
+        const img = skinPack.receptor(laneCount, i, active);
+        if (img) {
+          if (g.skinId === 'bar') {
+            const w = laneW * 1.32;
+            const h = w * img.height / img.width;
+            ctx.drawImage(img, cx - w / 2, hitLineY - h / 2, w, h);
+          } else if (skinPack.custom) {
+            const iw = img.naturalWidth || img.width || 1;
+            const ih = img.naturalHeight || img.height || 1;
+            const w = laneW * 0.92, h = w * Math.max(0.35, Math.min(1.6, ih / iw));
+            ctx.drawImage(img, cx - w / 2, hitLineY - h / 2, w, h);
+          } else {
+            const size = laneW * (g.skinId === 'arrow' ? 0.9 : 0.76);
+            ctx.drawImage(img, cx - size / 2, hitLineY - size / 2, size, size);
+          }
+        }
+      } else {
+        const w = laneW * 0.66;
+        ctx.fillStyle = active ? color : '#101010';
+        ctx.strokeStyle = active ? '#ffffff' : color;
+        ctx.lineWidth = active ? 2.5 : 1.5;
+        rr(cx - w / 2, hitLineY - w / 2, w, w, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Small key label under the receptor (kept subtle like the native HUD)
+      if (labelY < viewH - 22) {
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = active ? '#ffffff' : 'rgba(225, 225, 225, 0.42)';
+        ctx.fillText(keyLabel(bindings[i]), cx, labelY);
+      }
+    }
+  }
+
+  function drawParticles() {
+    if (!g.particles.length) return;
+    ctx.lineCap = 'round';
+    for (const p of g.particles) {
+      const a = clamp(p.life / p.maxLife, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.size * (0.5 + 0.5 * a);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
+  }
+
+  // ---- Native HUD ----
+
+  function gradeLetter(acc) {
+    if (acc >= 100 - 1e-9) return 'X';
+    if (acc >= 99) return 'SS';
+    if (acc >= 95) return 'S';
+    if (acc >= 90) return 'A';
+    if (acc >= 80) return 'B';
+    if (acc >= 70) return 'C';
+    if (acc >= 60) return 'D';
+    return 'F';
+  }
+
+  function getKps() {
+    if (!g) return 0;
+    const now = performance.now() / 1000;
+    while (g.hitTimes.length && now - g.hitTimes[0] > 2.5) g.hitTimes.shift();
+    let count = 0;
+    for (const t of g.hitTimes) if (now - t <= 1.0) count++;
+    return count;
+  }
+
+  function drawHUD() {
+    const W = viewW, H = viewH;
+    const shadow = 'rgba(0, 0, 0, 0.85)';
+    ctx.save();
+    ctx.shadowColor = shadow;
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.textBaseline = 'alphabetic';
+
+    // Top-left: score + map rating
+    ctx.textAlign = 'left';
+    ctx.font = '600 30px Inter, sans-serif';
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillText(String(g.score).padStart(7, '0'), 22, 40);
+    ctx.font = '500 20px Inter, sans-serif';
+    ctx.fillStyle = '#e4e4e4';
+    ctx.fillText(g.rating != null ? formatRating(g.rating) : '—', 22, 67);
+
+    // Top-right: accuracy with grade + KPS
+    ctx.textAlign = 'right';
+    ctx.font = '600 28px Inter, sans-serif';
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillText(`${gradeLetter(g.accuracy)} ${g.accuracy.toFixed(2)}%`, W - 22, 40);
+    ctx.font = '500 20px Inter, sans-serif';
+    ctx.fillStyle = '#e4e4e4';
+    ctx.fillText(String(getKps()), W - 22, 67);
+
+    // Bottom corners: elapsed / remaining
+    ctx.font = '500 18px Inter, sans-serif';
+    ctx.fillStyle = 'rgba(242, 242, 242, 0.94)';
+    ctx.textAlign = 'left';
+    ctx.fillText(formatTime(Math.max(0, g.rawTime)), 22, H - 14);
+    ctx.textAlign = 'right';
+    ctx.fillText(`-${formatTime(Math.max(0, g.endRawMs - Math.max(0, g.rawTime)))}`, W - 22, H - 14);
+    ctx.restore();
+
+    drawHealthBar();
+  }
+
+  function drawHealthBar() {
+    const barX = laneX + totalW + 16;
+    if (barX + 30 > viewW) return;
+    const top = 118;
+    const bottom = hitLineY + 26;
+    const height = Math.max(80, bottom - top);
+    rr(barX, top, 7, height, 3.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.17)';
+    ctx.fill();
+    const pct = clamp(g.health / 100, 0, 1);
+    const fh = Math.max(5, height * pct);
+    const fy = bottom - fh;
+    const grad = ctx.createLinearGradient(0, fy, 0, bottom);
+    grad.addColorStop(0, '#22d3ee');
+    grad.addColorStop(0.55, '#4b8bf5');
+    grad.addColorStop(1, '#9a5cff');
+    rr(barX, fy, 7, fh, 3.5);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.fillStyle = '#ff4d8d';
+    ctx.font = '600 14px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('♥', barX + 3.5, bottom + 15);
+    ctx.save();
+    ctx.translate(barX + 22, bottom - 4);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(244, 244, 244, 0.88)';
+    ctx.font = '500 12px Inter, sans-serif';
+    ctx.fillText('Health', 0, 0);
+    ctx.restore();
+  }
+
+  function drawCombo() {
+    if (g.combo <= 0) return;
+    const now = performance.now();
+    const age = Math.max(0, now - g.comboPopAt) / 1000;
+    const scale = 1 + 0.09 * Math.max(0, 1 - age / 0.1);
+    const size = clamp(viewW * 0.044, 38, 62);
+    const cy = viewH * 0.5 - 44;
+    ctx.save();
+    ctx.translate(viewW / 2, cy);
+    ctx.scale(scale, scale);
+    ctx.font = `700 ${Math.round(size)}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.5, size * 0.05);
+    ctx.strokeStyle = '#25c8e2';
+    ctx.strokeText(String(g.combo), 0, 0);
+    ctx.fillStyle = 'rgba(17, 25, 32, 0.74)';
+    ctx.fillText(String(g.combo), 0, 0);
+    ctx.restore();
+  }
+
+  function drawJudgementFeedback() {
+    const lj = g.lastJudgement;
+    if (!lj) return;
+    const age = Math.max(0, performance.now() - lj.at) / 1000;
+    const dur = 0.68;
+    if (age > dur) return;
+    const p = age / dur;
+    const alpha = p < 0.62 ? 1 : Math.max(0, 1 - (p - 0.62) / 0.38);
+    const meta = JUDGEMENTS[lj.key];
+    const y = hitLineY - 122;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(meta.short).width + 28;
+    const h = 23;
+    const x = viewW / 2 - w / 2;
+    rr(x, y - h / 2, w, h, h / 2);
+    ctx.fillStyle = 'rgba(13, 15, 19, 0.8)';
+    ctx.fill();
+    if (lj.key === 'marvelous') {
+      const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+      grad.addColorStop(0, '#22d3ee');
+      grad.addColorStop(0.5, '#f6e36b');
+      grad.addColorStop(1, '#fb7185');
+      ctx.strokeStyle = grad;
+    } else {
+      ctx.strokeStyle = meta.color;
+    }
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+    ctx.fillStyle = meta.color;
+    ctx.fillText(meta.short, viewW / 2, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawCountdown() {
+    const raw = g.rawTime;
+    if (raw > 0.42) return;
+    const cx = viewW / 2;
+    const cy = viewH * 0.44;
+    const size = Math.round(clamp(viewW * 0.095, 60, 110));
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    if (raw < 0) {
+      const segDur = (LEAD_IN_SECONDS * 1000) / 3;
+      const num = Math.min(3, Math.ceil(-raw / segDur));
+      const segElapsed = segDur - (-raw - (num - 1) * segDur);
+      const q = clamp(segElapsed / segDur, 0, 1);
+      const alpha = 1 - Math.max(0, (q - 0.7) / 0.3) * 0.55;
+      const scale = 1.16 - 0.16 * Math.min(1, q * 4);
+      ctx.globalAlpha = 0.92;
+      ctx.font = '700 13px Inter, sans-serif';
+      ctx.fillStyle = '#cfcfcf';
+      ctx.fillText('R E A D Y', cx, cy - size * 0.74);
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.font = `700 ${size}px Inter, sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#25c8e2';
+      ctx.fillStyle = 'rgba(15, 24, 31, 0.72)';
+      ctx.strokeText(String(num), 0, 0);
+      ctx.fillText(String(num), 0, 0);
+    } else {
+      const p = clamp(raw / 0.42, 0, 1);
+      ctx.globalAlpha = 1 - p;
+      ctx.translate(cx, cy);
+      ctx.scale(1 + p * 0.18, 1 + p * 0.18);
+      ctx.font = `700 ${Math.round(size * 0.72)}px Inter, sans-serif`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#25c8e2';
+      ctx.fillStyle = 'rgba(15, 24, 31, 0.72)';
+      ctx.strokeText('GO!', 0, 0);
+      ctx.fillText('GO!', 0, 0);
+    }
+    ctx.restore();
+  }
+
+  function handleResize() {
+    if (!g) return;
+    setupGeometry();
+    if (g.phase === 'paused' || g.phase === 'results') render();
+  }
+
+  function getDebugState() {
+    const out = { phase: g ? g.phase : 'idle' };
+    if (!g) return out;
+    const upcoming = [];
+    for (let lane = 0; lane < laneCount; lane++) {
+      const arr = laneNotes[lane];
+      let added = 0;
+      for (let i = cursors[lane]; i < arr.length && added < 3; i++) {
+        const n = arr[i];
+        if (n.status === 0) { upcoming.push({ lane, start: n.start, end: n.end, isLN: n.isLN }); added++; }
+      }
+    }
+    upcoming.sort((a, b) => a.start - b.start || a.lane - b.lane);
+    return {
+      phase: g.phase,
+      rawTime: g.rawTime,
+      playTime: g.playTime,
+      combo: g.combo,
+      maxCombo: g.maxCombo,
+      score: g.score,
+      accuracy: g.accuracy,
+      processed: g.processed,
+      total: g.total,
+      stats: { ...g.stats },
+      health: g.health,
+      upcoming: upcoming.slice(0, 12),
+      endRawMs: g.endRawMs,
+      laneCount,
+      bindings: bindings.slice(),
+      heldKeys: Array.from(heldKeys),
+      skinId: g.skinId,
+      rating: g.rating,
+      scrollFactor: g.scrollFactor,
+      hitLineY,
+      laneX,
+      laneW,
+      totalW
+    };
+  }
+
+  return {
+    start, stop, pause, resume,
+    handleKeyDown, handleKeyUp, clearHeldKeys, handleResize,
+    getPhase: () => (g ? g.phase : 'idle'),
+    getChart: () => chart,
+    getDebugState
+  };
+})();

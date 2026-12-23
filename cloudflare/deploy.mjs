@@ -3,8 +3,8 @@
 // Usage: node cloudflare/deploy.mjs
 //
 // Requires Wrangler authentication (`npx wrangler login`). The script stages a
-// temporary build containing index.html, worker.mjs and a generated wrangler.jsonc,
-// then runs `wrangler deploy`.
+// temporary build containing index.html, css/, js/, assets/, worker.mjs and a
+// generated wrangler.jsonc, then runs `wrangler deploy`.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,9 @@ const out = join(tmpdir(), 'quaver-web-cf-build');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'public'), { recursive: true });
 cpSync(join(root, 'index.html'), join(out, 'public', 'index.html'));
+for (const dir of ['css', 'js', 'assets']) {
+  cpSync(join(root, dir), join(out, 'public', dir), { recursive: true });
+}
 cpSync(join(here, 'worker.mjs'), join(out, 'worker.mjs'));
 writeFileSync(join(out, 'wrangler.jsonc'), `{
   "name": "quaver-web",
