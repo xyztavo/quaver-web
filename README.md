@@ -2,7 +2,7 @@
 
 A browser player for **Quaver `.qp` mapsets** (4K and 7K) with an interface that follows the native client: flat dark theme (`#181818`), `triangles.png` background, 1px cyan borders, Inter font, and official icons/textures/logo from [Quaver.Resources](https://github.com/Quaver/Quaver.Resources).
 
-Built with plain HTML, CSS and **vanilla JavaScript modules** (Canvas 2D + Web Audio API), with no build step. JSZip and js-yaml are loaded from CDN (jsDelivr, with automatic fallbacks).
+Built with plain HTML, CSS and **vanilla JavaScript modules** (WebGPU / Canvas 2D + Web Audio API), with no build step. JSZip and js-yaml are loaded from CDN (jsDelivr, with automatic fallbacks).
 
 **Live:** https://quaver.lunai.monster/ · **Source:** https://github.com/xyztavo/quaver-web
 
@@ -96,8 +96,9 @@ Settings (speed, offset, volume, skin, keys, local best scores, jukebox last tra
 - **Judgements (Quaver Standard):** Marvelous ±18 ms · Perfect ±43 ms · Great ±76 ms · Good ±106 ms · Okay ±127 ms · Miss >127 ms. Long notes count as two judgements with 1.5× release windows; holding to the end guarantees at least Good.
 - **Score / accuracy:** Quaver's `ScoreProcessorKeys` formulas (max score 1,000,000 with combo multiplier; accuracy weights 100 / 98.25 / 65 / 25 / −100 / −50, floored at 0%).
 - **Rendering:** centered 4K/7K playfield, downscroll, notes and LN heads/tails, receptors with the active skin's textures, dimmed background, native HUD (score, rating, grade, accuracy, KPS, combo, judgement, health bar, elapsed/remaining time).
+  - **WebGPU renderer (automatic):** when `navigator.gpu` is available, the playfield scene (background, lane glow, notes, LN bodies, receptors, particles) is rendered through a single instanced WebGPU pipeline with one sprite atlas — one draw call for the whole scene instead of hundreds of Canvas 2D calls. Skins are baked into per-lane sprites once, so notes are plain textured quads with no per-note transforms. HUD text is drawn on a separate transparent 2D overlay canvas. Falls back automatically to Canvas 2D if WebGPU is missing, blocked or the device is lost; force the fallback with `?renderer=2d`.
 - **Hitsound:** native `sound-hit.wav` from `Quaver.Resources`, played very quietly (gain 0.08) on each successful hit; misses and LN releases are silent.
-- **Performance:** steady 60 FPS (tested at 1440×900 DPR 1/2 and 1920×1080). Rendering uses cached per-lane skin sprites, cached lane-glow gradients, a note render cursor for dense maps, lightweight particles, and adaptive render resolution: if the device is consistently dropping frames with a lot of notes on screen, the canvas backing resolution lowers automatically (CSS size unchanged) up to 0.6× to hold 60 FPS.
+- **Performance:** vsync-paced by `requestAnimationFrame` (75 FPS on a 75 Hz display, 60 on 60 Hz, etc.). Rendering uses baked per-lane skin sprites (no per-note scaling/rotation), cached lane-glow colors, a note render cursor for dense maps, lightweight particles, and adaptive render resolution: if the device is consistently dropping frames with a lot of notes on screen, the canvas backing resolution lowers automatically (CSS size unchanged) up to 0.6× to hold the refresh rate.
 
 ## Project structure
 
@@ -113,7 +114,8 @@ quaver-web/
 │   ├── packs.js            # public bulk map-pack index + Range downloads
 │   ├── skins.js            # official/community skins manager + preview renderer
 │   ├── loader.js           # .qp parser (JSZip + js-yaml)
-│   ├── game.js             # Canvas 2D gameplay engine, HUD, scoring, input
+│   ├── gpu.js              # WebGPU instanced sprite renderer + sprite atlas
+│   ├── game.js             # gameplay engine (WebGPU scene + Canvas 2D fallback/HUD), scoring, input
 │   ├── app.js              # app controller: HOME/MAPS/JUKEBOX/SKINS/options/results
 │   └── boot.js             # CDN fallbacks + initialization
 ├── assets/

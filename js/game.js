@@ -6,13 +6,25 @@
 
 const Game = (() => {
   const canvas = document.getElementById('game-canvas');
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const mainCtx = canvas.getContext('2d', { alpha: false });
+  let ctx = mainCtx;
+  const hudCanvas = document.getElementById('hud-canvas');
+  const hudCtx = hudCanvas ? hudCanvas.getContext('2d') : null;
   const bgCanvas = document.createElement('canvas');
   const bgCtx = bgCanvas.getContext('2d', { alpha: false });
   const TAU = Math.PI * 2;
   let bgDirty = true;
   let renderScale = 1;
   let perfSlowScore = 0;
+  let rendererReady = false;
+  let gpuActive = false;
+
+  // Optional WebGPU canvas layer (created lazily so Canvas 2D keeps working everywhere)
+  const gpuCanvas = document.createElement('canvas');
+  gpuCanvas.id = 'webgpu-canvas';
+  gpuCanvas.setAttribute('aria-hidden', 'true');
+  if (hudCanvas && hudCanvas.parentNode) hudCanvas.parentNode.insertBefore(gpuCanvas, hudCanvas);
+  else canvas.parentNode.appendChild(gpuCanvas);
 
   // Geometry (CSS pixels)
   let viewW = 1, viewH = 1, dpr = 1;
@@ -27,16 +39,14 @@ const Game = (() => {
   let laneLefts = [];
   let laneCenters = [];
   let laneGlowGrads = [];
+  let laneRgbList = [];
   let laneHoldOverlays = [];
-  let noteInfos = [];
-  let tailImgs = [];
-  let bodyImgs = [];
-  let recUpImgs = [];
-  let recDownImgs = [];
+  let laneSprites = null; // { head, tail, body, recUp, recDown } -> per-lane baked canvas sprites
   let holdBodyW = 0;
   let noteRenderCursor = 0;
   let healthGrad = null;
   let healthGradKey = '';
+  let labelFont = '600 11px Inter, sans-serif';
 
   // Run data
   let chart = null;
@@ -61,19 +71,23 @@ const Game = (() => {
   // Drawing helpers
   // ------------------------------------------------------------
 
-  function rr(x, y, w, h, r) {
+  function rrOn(c, x, y, w, h, r) {
     const rad = Math.max(0, Math.min(r, w / 2, h / 2));
-    ctx.beginPath();
-    ctx.moveTo(x + rad, y);
-    ctx.lineTo(x + w - rad, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-    ctx.lineTo(x + w, y + h - rad);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-    ctx.lineTo(x + rad, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-    ctx.lineTo(x, y + rad);
-    ctx.quadraticCurveTo(x, y, x + rad, y);
-    ctx.closePath();
+    c.beginPath();
+    c.moveTo(x + rad, y);
+    c.lineTo(x + w - rad, y);
+    c.quadraticCurveTo(x + w, y, x + w, y + rad);
+    c.lineTo(x + w, y + h - rad);
+    c.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    c.lineTo(x + rad, y + h);
+    c.quadraticCurveTo(x, y + h, x, y + h - rad);
+    c.lineTo(x, y + rad);
+    c.quadraticCurveTo(x, y, x + rad, y);
+    c.closePath();
+  }
+
+  function rr(x, y, w, h, r) {
+    rrOn(ctx, x, y, w, h, r);
   }
 
   function drawCoverImage(c, img, W, H) {
@@ -102,6 +116,137 @@ const Game = (() => {
     return laneW * 0.38;
   }
 
+  function imgDims(img) {
+    return [img.naturalWidth || img.width || 1, img.naturalHeight || img.height || 1];
+  }
+
+  // Bake a sprite into a canvas rendered at exact device-pixel size so the render loop can
+  // blit it 1:1 with a plain drawImage (no per-note transforms / rescaling).
+  function makeSprite(w, h, painter) {
+    const cw = Math.max(1, w), ch = Math.max(1, h);
+    const pw = Math.max(1, Math.ceil(cw * dpr));
+    const ph = Math.max(1, Math.ceil(ch * dpr));
+    const c = document.createElement('canvas');
+    c.width = pw;
+    c.height = ph;
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.scale(pw / cw, ph / ch);
+    painter(x, cw, ch);
+    return { canvas: c, w: cw, h: ch };
+  }
+
+  function buildHeadSprite(lane, info, textured) {
+    if (textured && info) {
+      if (info.type === 'sheet') {
+        const size = laneW * 0.86;
+        return makeSprite(size, size, c => {
+          const img = info.img;
+          const cellH = img.height / info.rows;
+          c.translate(size / 2, size / 2);
+          c.rotate(info.rotation);
+          c.drawImage(img, 0, info.row * cellH, img.width, cellH, -size / 2, -size / 2, size, size);
+        });
+      }
+      const img = info.img;
+      const [iw, ih] = imgDims(img);
+      if (skinPack && skinPack.custom) {
+        const w = noteW, h = Math.max(noteW * 0.25, Math.min(noteW * 1.6, noteW * ih / iw));
+        return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      if (g && g.skinId === 'circle') {
+        const size = laneW * 0.8;
+        return makeSprite(size, size, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      return makeSprite(noteW, noteH, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+    }
+    const w = laneW * 0.78, h = w / 2.56;
+    return makeSprite(w, h, (c, W, H) => {
+      c.fillStyle = laneColors[lane];
+      rrOn(c, 0, 0, W, H, 3);
+      c.fill();
+    });
+  }
+
+  function buildTailSprite(lane, img, textured) {
+    if (textured && img) {
+      const [iw, ih] = imgDims(img);
+      if (skinPack && skinPack.custom) {
+        const w = laneW * 0.62, h = Math.max(w * 0.25, Math.min(w * 1.6, w * ih / iw));
+        return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      if (g && g.skinId === 'arrow') {
+        const w = laneW * 0.46, h = w * 122 / 128;
+        const rot = ((ARROW_STYLE[laneCount] && ARROW_STYLE[laneCount].rotations[lane]) || 0) * Math.PI / 180;
+        const side = Math.ceil(Math.hypot(w, h));
+        return makeSprite(side, side, c => {
+          c.translate(side / 2, side / 2);
+          c.rotate(rot);
+          c.drawImage(img, -w / 2, -h / 2, w, h);
+        });
+      }
+      if (g && g.skinId === 'circle') {
+        const w = laneW * 0.44, h = w * 234 / 256;
+        return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      const w = noteW * 0.88, h = w / 2.56;
+      return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+    }
+    const w = laneW * 0.66, h = w / 2.56;
+    return makeSprite(w, h, (c, W, H) => {
+      c.fillStyle = laneColors[lane];
+      rrOn(c, 0, 0, W, H, 3);
+      c.fill();
+    });
+  }
+
+  function buildBodySprite(lane, img, textured) {
+    if (textured && img) {
+      const [iw, ih] = imgDims(img);
+      const w = holdBodyW;
+      const bh = clamp(w * ih / iw, 8, 512);
+      const sp = makeSprite(w, bh, c => c.drawImage(img, 0, 0, w, bh));
+      sp.alphaIdle = 0.86;
+      sp.alphaHeld = 0.96;
+      sp.overlay = true;
+      return sp;
+    }
+    const sp = makeSprite(holdBodyW, 16, (c, W, H) => {
+      c.fillStyle = laneColors[lane];
+      c.fillRect(0, 0, W, H);
+    });
+    sp.alphaIdle = 0.62;
+    sp.alphaHeld = 0.75;
+    sp.overlay = false;
+    return sp;
+  }
+
+  function buildReceptorSprite(lane, img, active) {
+    if (img) {
+      const [iw, ih] = imgDims(img);
+      if (g && g.skinId === 'bar') {
+        const w = laneW * 1.32, h = w * ih / iw;
+        return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      if (skinPack && skinPack.custom) {
+        const w = laneW * 0.92, h = w * Math.max(0.35, Math.min(1.6, ih / iw));
+        return makeSprite(w, h, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+      }
+      const size = laneW * (g && g.skinId === 'arrow' ? 0.9 : 0.76);
+      return makeSprite(size, size, (c, W, H) => c.drawImage(img, 0, 0, W, H));
+    }
+    const w = laneW * 0.66;
+    return makeSprite(w, w, (c, W, H) => {
+      rrOn(c, 0, 0, W, H, 4);
+      c.fillStyle = active ? laneColors[lane] : '#101010';
+      c.fill();
+      c.strokeStyle = active ? '#ffffff' : laneColors[lane];
+      c.lineWidth = active ? 2.5 : 1.5;
+      c.stroke();
+    });
+  }
+
   function setupGeometry() {
     viewW = Math.max(320, window.innerWidth || 1280);
     viewH = Math.max(360, window.innerHeight || 720);
@@ -111,6 +256,12 @@ const Game = (() => {
     const pxH = Math.max(1, Math.round(viewH * dpr));
     if (canvas.width !== pxW) canvas.width = pxW;
     if (canvas.height !== pxH) canvas.height = pxH;
+    if (gpuCanvas.width !== pxW) gpuCanvas.width = pxW;
+    if (gpuCanvas.height !== pxH) gpuCanvas.height = pxH;
+    if (hudCanvas) {
+      if (hudCanvas.width !== pxW) hudCanvas.width = pxW;
+      if (hudCanvas.height !== pxH) hudCanvas.height = pxH;
+    }
 
     const widthCap = (viewW * 0.92) / laneCount;
     laneW = laneCount === 4 ? clamp(viewH * 0.122, 60, 132) : clamp(viewH * 0.076, 38, 84);
@@ -132,30 +283,40 @@ const Game = (() => {
     lookaheadMs = (hitLineY + 160) / Math.max(0.05, scrollFactor);
 
     // Precompute everything the render loop needs per lane.
-    laneLefts = []; laneCenters = []; laneGlowGrads = []; laneHoldOverlays = [];
+    laneLefts = []; laneCenters = []; laneGlowGrads = []; laneRgbList = []; laneHoldOverlays = [];
     const beamH = Math.min(hitLineY, 300);
     for (let i = 0; i < laneCount; i++) {
       const lx = laneX + i * laneW;
       const col = laneColors[i];
       laneLefts.push(lx);
       laneCenters.push(lx + laneW / 2);
-      const beam = ctx.createLinearGradient(0, hitLineY, 0, hitLineY - beamH);
+      const beam = mainCtx.createLinearGradient(0, hitLineY, 0, hitLineY - beamH);
       beam.addColorStop(0, rgba(col, 0.26));
       beam.addColorStop(0.5, rgba(col, 0.09));
       beam.addColorStop(1, rgba(col, 0));
       laneGlowGrads.push(beam);
       laneHoldOverlays.push(rgba(col, 0.2));
+      const rgb = hexToRgb(col);
+      laneRgbList.push([rgb.r / 255, rgb.g / 255, rgb.b / 255]);
     }
-    const textured = Boolean(skinPack && skinPack.hasMode(laneCount));
-    noteInfos = []; tailImgs = []; bodyImgs = []; recUpImgs = []; recDownImgs = [];
-    for (let i = 0; i < laneCount; i++) {
-      noteInfos.push(textured ? skinPack.note(laneCount, i) : null);
-      tailImgs.push(textured ? skinPack.tail(laneCount, i) : null);
-      bodyImgs.push(textured ? skinPack.body(laneCount, i) : null);
-      recUpImgs.push(textured ? skinPack.receptor(laneCount, i, false) : null);
-      recDownImgs.push(textured ? skinPack.receptor(laneCount, i, true) : null);
-    }
+
     holdBodyW = skinPack && skinPack.custom ? laneW * 0.42 : g && g.skinId === 'arrow' ? laneW * 0.3 : g && g.skinId === 'circle' ? laneW * 0.36 : noteW * 0.5;
+    const textured = Boolean(skinPack && skinPack.hasMode(laneCount));
+    const sprites = { head: [], tail: [], body: [], recUp: [], recDown: [] };
+    for (let i = 0; i < laneCount; i++) {
+      const noteInfo = textured ? skinPack.note(laneCount, i) : null;
+      const tailImg = textured ? skinPack.tail(laneCount, i) : null;
+      const bodyImg = textured ? skinPack.body(laneCount, i) : null;
+      const recUpImg = textured ? skinPack.receptor(laneCount, i, false) : null;
+      const recDownImg = textured ? skinPack.receptor(laneCount, i, true) : null;
+      sprites.head.push(buildHeadSprite(i, noteInfo, textured));
+      sprites.tail.push(buildTailSprite(i, tailImg, textured));
+      sprites.body.push(buildBodySprite(i, bodyImg, textured));
+      sprites.recUp.push(buildReceptorSprite(i, recUpImg, false));
+      sprites.recDown.push(buildReceptorSprite(i, recDownImg, true));
+    }
+    laneSprites = sprites;
+    if (gpuActive && GameGPU.isActive()) GameGPU.uploadSprites(laneSprites);
     healthGrad = null; healthGradKey = '';
     bgDirty = true;
   }
@@ -212,6 +373,32 @@ const Game = (() => {
   // Lifecycle
   // ------------------------------------------------------------
 
+  async function initRenderer() {
+    if (rendererReady) return;
+    rendererReady = true;
+    try {
+      const forced = (new URLSearchParams(location.search).get('renderer') || '').toLowerCase();
+      if (forced === '2d' || forced === 'canvas') return;
+      if (typeof GameGPU === 'undefined' || !GameGPU.isSupported()) return;
+      const ok = await GameGPU.init(gpuCanvas);
+      if (!ok) return;
+      gpuActive = true;
+      canvas.style.display = 'none';
+      gpuCanvas.style.display = 'block';
+    } catch (err) {
+      console.warn('[QuaverWeb] WebGPU unavailable, using Canvas 2D:', err && err.message ? err.message : err);
+    }
+  }
+
+  function disableGpu(reason) {
+    if (!gpuActive) return;
+    gpuActive = false;
+    gpuCanvas.style.display = 'none';
+    canvas.style.display = 'block';
+    ctx = mainCtx;
+    if (reason) console.warn('[QuaverWeb] WebGPU disabled:', reason);
+  }
+
   async function start(opts) {
     const token = ++runToken;
     stopLoop();
@@ -256,6 +443,7 @@ const Game = (() => {
     AudioEngine.loadHitsound().catch(() => {});
 
     g.endRawMs = Math.max(AudioEngine.getBufferDurationMs(), chart.lastTime + 250) + 600 + Math.max(0, g.offsetMs);
+    await initRenderer();
     setupGeometry();
 
     await AudioEngine.playFrom(-LEAD_IN_SECONDS);
@@ -334,22 +522,23 @@ const Game = (() => {
   }
 
   function laneFromClientX(clientX) {
-    const rect = canvas.getBoundingClientRect();
+    const target = gpuActive ? gpuCanvas : canvas;
+    const rect = target.getBoundingClientRect();
     const cssX = rect.width > 0 ? (clientX - rect.left) * (viewW / rect.width) : clientX;
     return clamp(Math.floor((cssX - laneX) / Math.max(1, laneW)), 0, Math.max(0, laneCount - 1));
   }
 
-  canvas.addEventListener('pointerdown', event => {
+  function onPointerDown(event) {
     if (!g || g.phase !== 'playing') return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     if (activePointers.has(event.pointerId)) return;
     const lane = laneFromClientX(event.clientX);
     activePointers.set(event.pointerId, lane);
-    try { canvas.setPointerCapture(event.pointerId); } catch (e) { /* ok */ }
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch (e) { /* ok */ }
     pointerLaneCounts[lane]++;
     if (pointerLaneCounts[lane] === 1) handleKeyDown(bindings[lane]);
-  }, { passive: false });
+  }
 
   function releasePointer(event) {
     const lane = activePointers.get(event.pointerId);
@@ -358,9 +547,13 @@ const Game = (() => {
     pointerLaneCounts[lane] = Math.max(0, pointerLaneCounts[lane] - 1);
     if (pointerLaneCounts[lane] === 0) handleKeyUp(bindings[lane]);
   }
-  canvas.addEventListener('pointerup', releasePointer);
-  canvas.addEventListener('pointercancel', releasePointer);
-  canvas.addEventListener('contextmenu', event => event.preventDefault());
+
+  [canvas, gpuCanvas].forEach(target => {
+    target.addEventListener('pointerdown', onPointerDown, { passive: false });
+    target.addEventListener('pointerup', releasePointer);
+    target.addEventListener('pointercancel', releasePointer);
+    target.addEventListener('contextmenu', event => event.preventDefault());
+  });
 
   // ------------------------------------------------------------
   // Loop
@@ -494,6 +687,7 @@ const Game = (() => {
       const speed = 80 + Math.random() * 210;
       const life = 0.24 + Math.random() * 0.28;
       const colors = [color, '#ffffff', JUDGEMENTS[j].color];
+      const pc = hexToRgb(colors[i % colors.length]);
       g.particles.push({
         x: cx + (Math.random() - 0.5) * laneW * 0.5,
         y: hitLineY + (Math.random() - 0.5) * 6,
@@ -501,7 +695,8 @@ const Game = (() => {
         vy: Math.sin(angle) * speed - 20,
         life, maxLife: life,
         size: 1.4 + Math.random() * 2,
-        color: colors[i % colors.length]
+        color: colors[i % colors.length],
+        r: pc.r / 255, g: pc.g / 255, b: pc.b / 255
       });
     }
     if (g.particles.length > 160) g.particles.splice(0, g.particles.length - 160);
@@ -691,7 +886,33 @@ const Game = (() => {
   // ------------------------------------------------------------
 
   function render() {
-    if (!g || !ctx) return;
+    if (!g) return;
+    if (gpuActive && !GameGPU.isActive()) disableGpu('device lost or unavailable');
+
+    const needW = Math.max(1, Math.round(viewW * dpr));
+    const needH = Math.max(1, Math.round(viewH * dpr));
+    if (bgDirty || bgCanvas.width !== needW || bgCanvas.height !== needH) rebuildBackgroundCache(needW, needH);
+
+    if (gpuActive) {
+      GameGPU.beginFrame(viewW, viewH);
+      if (GameGPU.isActive()) {
+        drawLaneGlowGpu();
+        drawNotesGpu();
+        drawReceptorsGpu();
+        drawParticlesGpu();
+        GameGPU.endFrame();
+      } else {
+        disableGpu('device lost');
+        renderScene2d();
+      }
+    } else {
+      renderScene2d();
+    }
+    renderHud();
+  }
+
+  function reset2dTarget() {
+    ctx = mainCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -701,20 +922,36 @@ const Game = (() => {
     ctx.shadowOffsetY = 0;
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
+  }
 
-    const needW = Math.max(1, Math.round(viewW * dpr));
-    const needH = Math.max(1, Math.round(viewH * dpr));
-    if (bgDirty || bgCanvas.width !== needW || bgCanvas.height !== needH) rebuildBackgroundCache(needW, needH);
+  function renderScene2d() {
+    reset2dTarget();
     ctx.drawImage(bgCanvas, 0, 0, viewW, viewH);
-
     drawLaneGlow();
     drawNotes();
     drawReceptors();
     drawParticles();
+  }
+
+  function renderHud() {
+    if (!hudCtx) return;
+    ctx = hudCtx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    ctx.clearRect(0, 0, viewW, viewH);
+    drawReceptorLabels();
     drawHUD();
     drawCombo();
     drawJudgementFeedback();
     drawCountdown();
+    ctx = mainCtx;
   }
 
   function rebuildBackgroundCache(pixelW, pixelH) {
@@ -727,6 +964,7 @@ const Game = (() => {
     bgCtx.shadowColor = 'transparent';
     paintBackground(bgCtx);
     paintStage(bgCtx);
+    if (gpuActive && GameGPU.isActive()) GameGPU.uploadBackground(bgCanvas);
     bgDirty = false;
   }
 
@@ -792,11 +1030,7 @@ const Game = (() => {
     const beamH = Math.min(hitLineY, 300);
     let drew = false;
     for (let i = 0; i < laneCount; i++) {
-      const physically = heldKeys.has(bindings[i]);
-      const holding = activeHolds[i].length > 0;
-      const active = physically || holding;
-      const flash = g.flashes[i] || 0;
-      const strength = (active ? 0.8 : 0) + flash * (active ? 0.4 : 0.9);
+      const strength = laneGlowStrength(i);
       if (strength <= 0.015) continue;
       ctx.globalAlpha = Math.min(1, strength);
       ctx.fillStyle = laneGlowGrads[i];
@@ -806,72 +1040,44 @@ const Game = (() => {
     if (drew) ctx.globalAlpha = 1;
   }
 
-  // ---- Skins: note drawing ----
-
-  function drawSheetNote(info, cx, y, size) {
-    const img = info.img;
-    const cellH = img.height / info.rows;
-    ctx.save();
-    ctx.translate(cx, y);
-    ctx.rotate(info.rotation);
-    ctx.drawImage(img, 0, info.row * cellH, img.width, cellH, -size / 2, -size / 2, size, size);
-    ctx.restore();
+  function laneGlowStrength(i) {
+    const physically = heldKeys.has(bindings[i]);
+    const holding = activeHolds[i].length > 0;
+    const active = physically || holding;
+    const flash = g.flashes[i] || 0;
+    return (active ? 0.8 : 0) + flash * (active ? 0.4 : 0.9);
   }
 
-  function drawHeadNote(lane, cx, y) {
-    const info = noteInfos[lane];
-    if (info) {
-      if (info.type === 'sheet') {
-        drawSheetNote(info, cx, y, laneW * 0.86);
-      } else if (skinPack.custom) {
-        const img = info.img;
-        const iw = img.naturalWidth || img.width || 1;
-        const ih = img.naturalHeight || img.height || 1;
-        const w = noteW, h = Math.max(noteW * 0.25, Math.min(noteW * 1.6, noteW * ih / iw));
-        ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
-      } else if (g.skinId === 'circle') {
-        const size = laneW * 0.8;
-        ctx.drawImage(info.img, cx - size / 2, y - size / 2, size, size);
-      } else {
-        ctx.drawImage(info.img, cx - noteW / 2, y - noteH / 2, noteW, noteH);
-      }
-      return;
+  function drawLaneGlowGpu() {
+    const beamH = Math.min(hitLineY, 300);
+    for (let i = 0; i < laneCount; i++) {
+      const strength = laneGlowStrength(i);
+      if (strength <= 0.015) continue;
+      const rgb = laneRgbList[i];
+      GameGPU.pushGlow(rgb[0], rgb[1], rgb[2], laneLefts[i] + 1, hitLineY - beamH, laneW - 2, beamH, Math.min(1, strength));
     }
-    const w = laneW * 0.78, h = w / 2.56;
-    ctx.fillStyle = laneColors[lane];
-    rr(cx - w / 2, y - h / 2, w, h, 3);
-    ctx.fill();
+  }
+
+  // ---- Skins: note drawing (baked sprites, plain 1:1 blits) ----
+
+  function drawHeadNote(lane, cx, y) {
+    const sp = laneSprites.head[lane];
+    ctx.drawImage(sp.canvas, cx - sp.w / 2, y - sp.h / 2, sp.w, sp.h);
+  }
+
+  function pushHeadNoteGpu(lane, cx, y) {
+    const sp = laneSprites.head[lane];
+    GameGPU.pushSprite(sp, cx - sp.w / 2, y - sp.h / 2, sp.w, sp.h, 1);
   }
 
   function drawTailNote(lane, cx, y) {
-    const img = tailImgs[lane];
-    if (img) {
-      if (skinPack.custom) {
-        const iw = img.naturalWidth || img.width || 1;
-        const ih = img.naturalHeight || img.height || 1;
-        const w = laneW * 0.62, h = Math.max(w * 0.25, Math.min(w * 1.6, w * ih / iw));
-        ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
-      } else if (g.skinId === 'arrow') {
-        const w = laneW * 0.46, h = w * 122 / 128;
-        const rot = ARROW_STYLE[laneCount].rotations[lane] * Math.PI / 180;
-        ctx.save();
-        ctx.translate(cx, y);
-        ctx.rotate(rot);
-        ctx.drawImage(img, -w / 2, -h / 2, w, h);
-        ctx.restore();
-      } else if (g.skinId === 'circle') {
-        const w = laneW * 0.44, h = w * 234 / 256;
-        ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
-      } else {
-        const w = noteW * 0.88, h = w / 2.56;
-        ctx.drawImage(img, cx - w / 2, y - h / 2, w, h);
-      }
-      return;
-    }
-    const w = laneW * 0.66, h = w / 2.56;
-    ctx.fillStyle = laneColors[lane];
-    rr(cx - w / 2, y - h / 2, w, h, 3);
-    ctx.fill();
+    const sp = laneSprites.tail[lane];
+    ctx.drawImage(sp.canvas, cx - sp.w / 2, y - sp.h / 2, sp.w, sp.h);
+  }
+
+  function pushTailNoteGpu(lane, cx, y) {
+    const sp = laneSprites.tail[lane];
+    GameGPU.pushSprite(sp, cx - sp.w / 2, y - sp.h / 2, sp.w, sp.h, 1);
   }
 
   function drawHoldBody(lane, cx, topY, bottomY, held) {
@@ -879,20 +1085,28 @@ const Game = (() => {
     const y0 = Math.max(topY, -40);
     const y1 = Math.min(bottomY, hitLineY + 20);
     if (y1 - y0 < 1) return;
-    const img = bodyImgs[lane];
-    if (img) {
-      ctx.globalAlpha = held ? 0.96 : 0.86;
-      ctx.drawImage(img, cx - holdBodyW / 2, y0, holdBodyW, y1 - y0);
-      ctx.globalAlpha = 1;
-      if (held) {
-        ctx.fillStyle = laneHoldOverlays[lane];
-        ctx.fillRect(cx - holdBodyW / 2, y0, holdBodyW, y1 - y0);
-      }
-      return;
+    const sp = laneSprites.body[lane];
+    ctx.globalAlpha = held ? sp.alphaHeld : sp.alphaIdle;
+    ctx.drawImage(sp.canvas, cx - holdBodyW / 2, y0, holdBodyW, y1 - y0);
+    ctx.globalAlpha = 1;
+    if (held && sp.overlay) {
+      ctx.fillStyle = laneHoldOverlays[lane];
+      ctx.fillRect(cx - holdBodyW / 2, y0, holdBodyW, y1 - y0);
     }
-    const bw = laneW * 0.4;
-    ctx.fillStyle = rgba(laneColors[lane], held ? 0.75 : 0.62);
-    ctx.fillRect(cx - bw / 2, y0, bw, y1 - y0);
+  }
+
+  function pushHoldBodyGpu(lane, cx, topY, bottomY, held) {
+    if (bottomY - topY < 1) return;
+    const y0 = Math.max(topY, -40);
+    const y1 = Math.min(bottomY, hitLineY + 20);
+    if (y1 - y0 < 1) return;
+    const sp = laneSprites.body[lane];
+    const x = cx - holdBodyW / 2;
+    GameGPU.pushSprite(sp, x, y0, holdBodyW, y1 - y0, held ? sp.alphaHeld : sp.alphaIdle);
+    if (held && sp.overlay) {
+      const rgb = laneRgbList[lane];
+      GameGPU.pushSolid(rgb[0], rgb[1], rgb[2], x, y0, holdBodyW, y1 - y0, 0.2);
+    }
   }
 
   function drawNotes() {
@@ -928,50 +1142,65 @@ const Game = (() => {
     }
   }
 
+  function drawNotesGpu() {
+    const t = g.playTime;
+    const limit = t + lookaheadMs;
+    const sf = g.scrollFactor;
+    while (noteRenderCursor < notes.length && notes[noteRenderCursor].status >= 2) noteRenderCursor++;
+    for (let i = noteRenderCursor; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.start > limit) break;
+      if (n.status >= 2) continue;
+      const cx = laneCenters[n.lane];
+      const headY = hitLineY - (n.start - t) * sf;
+      if (n.status === 0) {
+        if (!n.isLN) {
+          if (headY + noteH < -20) continue;
+          if (headY - noteH > hitLineY + 30) continue;
+          pushHeadNoteGpu(n.lane, cx, headY);
+          continue;
+        }
+        const tailY = hitLineY - (n.end - t) * sf;
+        if (headY + noteH < -20) continue;
+        if (tailY - 30 > hitLineY + 30) continue;
+        pushHoldBodyGpu(n.lane, cx, tailY, headY, false);
+        pushTailNoteGpu(n.lane, cx, tailY);
+        pushHeadNoteGpu(n.lane, cx, headY);
+      } else if (n.status === 1) {
+        const tailY = hitLineY - (n.end - t) * sf;
+        if (tailY < hitLineY) pushHoldBodyGpu(n.lane, cx, tailY, hitLineY, true);
+        if (tailY < hitLineY + 170) pushTailNoteGpu(n.lane, cx, tailY);
+      }
+    }
+  }
+
   function drawReceptors() {
+    for (let i = 0; i < laneCount; i++) {
+      const active = heldKeys.has(bindings[i]) || activeHolds[i].length > 0;
+      const sp = active ? laneSprites.recDown[i] : laneSprites.recUp[i];
+      ctx.drawImage(sp.canvas, laneCenters[i] - sp.w / 2, hitLineY - sp.h / 2, sp.w, sp.h);
+    }
+  }
+
+  function drawReceptorsGpu() {
+    for (let i = 0; i < laneCount; i++) {
+      const active = heldKeys.has(bindings[i]) || activeHolds[i].length > 0;
+      const sp = active ? laneSprites.recDown[i] : laneSprites.recUp[i];
+      GameGPU.pushSprite(sp, laneCenters[i] - sp.w / 2, hitLineY - sp.h / 2, sp.w, sp.h, 1);
+    }
+  }
+
+  function drawReceptorLabels() {
     const half = receptorHalfHeight();
     const labelY = hitLineY + half + 16;
-    const showLabels = viewW > 420 && labelY < viewH - 34;
-    if (showLabels) {
-      ctx.font = '600 11px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-    }
+    if (!(viewW > 420 && labelY < viewH - 34)) return;
+    ctx.font = labelFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     for (let i = 0; i < laneCount; i++) {
-      const cx = laneCenters[i];
-      const color = laneColors[i];
-      const physically = heldKeys.has(bindings[i]);
-      const holding = activeHolds[i].length > 0;
-      const active = physically || holding;
-      const img = active ? recDownImgs[i] : recUpImgs[i];
-      if (img) {
-        if (g.skinId === 'bar') {
-          const w = laneW * 1.32;
-          const h = w * img.height / img.width;
-          ctx.drawImage(img, cx - w / 2, hitLineY - h / 2, w, h);
-        } else if (skinPack.custom) {
-          const iw = img.naturalWidth || img.width || 1;
-          const ih = img.naturalHeight || img.height || 1;
-          const w = laneW * 0.92, h = w * Math.max(0.35, Math.min(1.6, ih / iw));
-          ctx.drawImage(img, cx - w / 2, hitLineY - h / 2, w, h);
-        } else {
-          const size = laneW * (g.skinId === 'arrow' ? 0.9 : 0.76);
-          ctx.drawImage(img, cx - size / 2, hitLineY - size / 2, size, size);
-        }
-      } else {
-        const w = laneW * 0.66;
-        ctx.fillStyle = active ? color : '#101010';
-        ctx.strokeStyle = active ? '#ffffff' : color;
-        ctx.lineWidth = active ? 2.5 : 1.5;
-        rr(cx - w / 2, hitLineY - w / 2, w, w, 4);
-        ctx.fill();
-        ctx.stroke();
-      }
-      // Small key label under the receptor (kept subtle like the native HUD)
-      if (showLabels) {
-        ctx.fillStyle = active ? '#ffffff' : 'rgba(225, 225, 225, 0.42)';
-        ctx.fillText(keyLabel(bindings[i]), cx, labelY);
-      }
+      const active = heldKeys.has(bindings[i]) || activeHolds[i].length > 0;
+      ctx.fillStyle = active ? '#ffffff' : 'rgba(225, 225, 225, 0.42)';
+      ctx.fillText(keyLabel(bindings[i]), laneCenters[i], labelY);
     }
   }
 
@@ -987,6 +1216,17 @@ const Game = (() => {
       ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawParticlesGpu() {
+    const particles = g.particles;
+    if (!particles.length) return;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const a = p.life > 0 ? Math.min(1, p.life / p.maxLife) : 0;
+      const s = p.size * (0.6 + 0.5 * a);
+      GameGPU.pushSolid(p.r, p.g, p.b, p.x - s / 2, p.y - s / 2, s, s, a);
+    }
   }
 
   // ---- Native HUD ----
@@ -1229,6 +1469,8 @@ const Game = (() => {
       rating: g.rating,
       scrollFactor: g.scrollFactor,
       renderScale,
+      renderer: gpuActive ? 'webgpu' : 'canvas2d',
+      gpu: typeof GameGPU !== 'undefined' ? GameGPU.getStatus() : null,
       touches: activePointers.size,
       hitLineY,
       laneX,

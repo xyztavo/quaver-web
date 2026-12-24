@@ -270,6 +270,7 @@
   <!-- ============ GAME ============ -->
   <section class="screen" id="screen-game" aria-label="Gameplay">
     <canvas id="game-canvas"></canvas>
+    <canvas id="hud-canvas" aria-hidden="true"></canvas>
     <button type="button" class="mobile-pause-btn" id="btn-mobile-pause" aria-label="Pause"><img class="icon-img" id="mobile-pause-icon" alt=""></button>
     <div class="overlay" id="pause-overlay" role="dialog" aria-modal="true" aria-label="Pause menu" inert aria-hidden="true">
       <div class="pause-native-bg"></div>
@@ -362,6 +363,7 @@
   <script src="js/packs.js"></script>
   <script src="js/skins.js"></script>
   <script src="js/loader.js"></script>
+  <script src="js/gpu.js"></script>
   <script src="js/game.js"></script>
   <script src="js/app.js"></script>
   <script src="js/boot.js"></script>
