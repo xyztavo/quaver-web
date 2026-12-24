@@ -10,10 +10,10 @@ const UI_TEX = path => `${RES_CDN}Textures/UI/${path}`;
 const SKIN_TEX = path => `${RES_CDN}Textures/Skins/${path}`;
 const LEAD_IN_SECONDS = 2.0;
 const RESUME_GAP_SECONDS = 0.06;
-const SCROLL_SPEED_BASE = 18; // px/s per speed unit: 25 => 450 px/s, 100 => 1800 px/s
+const SCROLL_SPEED_BASE = 18; // px/s per speed unit: 25 => 450 px/s, 70 => 1260 px/s, 200 => 3600 px/s
 const SPEED_MIN = 10;
-const SPEED_MAX = 100;
-const STORAGE_KEY = 'quaver-web.settings.v5';
+const SPEED_MAX = 200;
+const STORAGE_KEY = 'quaver-web.settings.v6';
 const OFFICIAL_REPO_BASE = 'https://raw.githubusercontent.com/Quaver/Quaver.Resources/master/Quaver.Resources/DefaultMaps/';
 const OFFICIAL_CDN_BASE = 'https://cdn.jsdelivr.net/gh/Quaver/Quaver.Resources@master/Quaver.Resources/DefaultMaps/';
 const COMMUNITY_API = 'https://api.quavergame.com/v2/mapset/search';
@@ -55,10 +55,10 @@ const DEFAULT_BINDINGS = {
 const KNOWN_SKIN_IDS = ['circle', 'bar', 'arrow', 'quixotic', 'logskin', 'mach2'];
 
 const DEFAULT_SETTINGS = {
-  speed: 50,
+  speed: 70,
   offsetMs: 0,
   volume: 80,
-  skin: 'circle',
+  skin: 'quixotic',
   bindings: {
     Keys4: DEFAULT_BINDINGS.Keys4.slice(),
     Keys7: DEFAULT_BINDINGS.Keys7.slice()
@@ -220,7 +220,7 @@ function mimeFromFileName(name) {
 
 function sanitizeSettings(raw) {
   const result = {
-    speed: 50,
+    speed: DEFAULT_SETTINGS.speed,
     offsetMs: 0,
     volume: 80,
     skin: DEFAULT_SETTINGS.skin,
@@ -251,15 +251,27 @@ function loadSettings() {
   try {
     const current = localStorage.getItem(STORAGE_KEY);
     if (current) return sanitizeSettings(JSON.parse(current));
+    // Migrate v5 settings to the new defaults:
+    // - old default skin ("circle") becomes "quixotic"
+    // - old default scroll speed (50) becomes 70
+    const previous = localStorage.getItem('quaver-web.settings.v5');
+    if (previous) {
+      const parsed = JSON.parse(previous);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.skin === 'circle' || parsed.skin === 'bar' || !parsed.skin) parsed.skin = 'quixotic';
+        if (Number(parsed.speed) === 50) parsed.speed = 70;
+      }
+      return sanitizeSettings(parsed);
+    }
     // Migrate older settings to the new defaults:
-    // - old default note skin ("bar") becomes "circle"
-    // - old default scroll speed (25) becomes 50
+    // - old default note skins become "quixotic"
+    // - old default scroll speeds (25 / 50) become 70
     const legacy = localStorage.getItem('quaver-web.settings.v4') || localStorage.getItem('quaver-web.settings.v3') || localStorage.getItem('quaver-web.settings.v2') || localStorage.getItem('quaver-web.settings.v1');
     if (legacy) {
       const parsed = JSON.parse(legacy);
       if (parsed && typeof parsed === 'object') {
-        if (parsed.skin === 'bar' || !parsed.skin) parsed.skin = 'circle';
-        if (parsed.speed === undefined || parsed.speed === null || Number(parsed.speed) === 25) parsed.speed = 50;
+        if (parsed.skin === 'bar' || parsed.skin === 'circle' || !parsed.skin) parsed.skin = 'quixotic';
+        if (parsed.speed === undefined || parsed.speed === null || Number(parsed.speed) === 25 || Number(parsed.speed) === 50) parsed.speed = 70;
         // Old default 4K keys D F J K become A S K L.
         if (parsed.bindings && Array.isArray(parsed.bindings.Keys4) && parsed.bindings.Keys4.join(',') === 'KeyD,KeyF,KeyJ,KeyK') {
           parsed.bindings = Object.assign({}, parsed.bindings, { Keys4: ['KeyA', 'KeyS', 'KeyK', 'KeyL'] });

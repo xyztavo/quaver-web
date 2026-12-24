@@ -341,7 +341,7 @@ const Game = (() => {
       speed,
       offsetMs,
       bindings: bindingsSnapshot,
-      skinId: skinId || 'circle',
+      skinId: skinId || 'quixotic',
       rating: (rating === null || rating === undefined || rating === '') ? null : (Number.isFinite(Number(rating)) ? Number(rating) : null),
       scrollFactor: speed * SCROLL_SPEED_BASE / 1000,
       stats: { marvelous: 0, perfect: 0, great: 0, good: 0, okay: 0, miss: 0 },
