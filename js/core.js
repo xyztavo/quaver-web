@@ -10,6 +10,18 @@ const UI_TEX = path => `${RES_CDN}Textures/UI/${path}`;
 const SKIN_TEX = path => `${RES_CDN}Textures/Skins/${path}`;
 const LEAD_IN_SECONDS = 2.0;
 const RESUME_GAP_SECONDS = 0.06;
+
+// Performance optimisations are ON by default. ?nofix=a,b (or ?fix=none) turns them off;
+// ?fix=a,b restricts them to only the listed ones for A/B testing; ?perf=1 shows the overlay.
+const QUERY_FLAGS = new URLSearchParams(location.search);
+const PERF_ONLY = new Set((QUERY_FLAGS.get('fix') || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean));
+const PERF_OFF = new Set((QUERY_FLAGS.get('nofix') || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean));
+function perfFix(name) {
+  if (PERF_OFF.has(name) || PERF_OFF.has('all') || PERF_ONLY.has('none')) return false;
+  if (PERF_ONLY.size === 0 || PERF_ONLY.has('all') || PERF_ONLY.has(name)) return true;
+  return false;
+}
+const SHOW_PERF_HUD = QUERY_FLAGS.has('perf') || PERF_ONLY.has('perf');
 const SCROLL_SPEED_BASE = 18; // px/s per speed unit: 25 => 450 px/s, 70 => 1260 px/s, 200 => 3600 px/s
 const SPEED_MIN = 10;
 const SPEED_MAX = 200;

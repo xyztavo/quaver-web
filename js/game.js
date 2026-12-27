@@ -6,7 +6,7 @@
 
 const Game = (() => {
   const canvas = document.getElementById('game-canvas');
-  const mainCtx = canvas.getContext('2d', { alpha: false });
+  const mainCtx = canvas.getContext('2d', { alpha: !!perfFix('bg') });
   let ctx = mainCtx;
   const hudCanvas = document.getElementById('hud-canvas');
   const hudCtx = hudCanvas ? hudCanvas.getContext('2d') : null;
@@ -14,10 +14,27 @@ const Game = (() => {
   const bgCtx = bgCanvas.getContext('2d', { alpha: false });
   const TAU = Math.PI * 2;
   let bgDirty = true;
-  let renderScale = 1;
-  let perfSlowScore = 0;
   let rendererReady = false;
   let gpuActive = false;
+
+  // Optional performance caches / ?perf=1 overlay
+  const particlePool = [];
+  const judgeWidthCache = Object.create(null);
+  const judgeGradCache = Object.create(null);
+  const judgeColorRgb = Object.create(null);
+  const textSprites = Object.create(null);
+  let laneLabels = [];
+  let perfOverlay = null;
+  const perfClock = { start: 0, frames: 0, dtSum: 0, dtMax: 0, jsSum: 0, jsMax: 0, keys: 0, drops: 0 };
+
+  // ?fix=bg: keep the static background+stage in its own composited layer instead of
+  // re-blitting a full-screen canvas every frame. Main canvas becomes transparent.
+  if (perfFix('bg')) {
+    bgCanvas.id = 'game-bg-canvas';
+    bgCanvas.setAttribute('aria-hidden', 'true');
+    bgCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+    if (canvas.parentNode) canvas.parentNode.insertBefore(bgCanvas, canvas);
+  }
 
   // Optional WebGPU canvas layer (created lazily so Canvas 2D keeps working everywhere)
   const gpuCanvas = document.createElement('canvas');
@@ -66,6 +83,28 @@ const Game = (() => {
   let running = false;
   let lastFrameTs = 0;
   let g = null;
+
+  function clearTextCache() {
+    for (const key in textSprites) delete textSprites[key];
+  }
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      clearTextCache();
+      for (const key in judgeWidthCache) delete judgeWidthCache[key];
+      for (const key in judgeGradCache) delete judgeGradCache[key];
+    });
+  }
+
+  function resetDrawCaches() {
+    for (const key in judgeWidthCache) delete judgeWidthCache[key];
+    for (const key in judgeGradCache) delete judgeGradCache[key];
+    clearTextCache();
+  }
+
+  function hudIsMerged() {
+    return !gpuActive && (perfFix('hud') || perfFix('bg'));
+  }
 
   // ------------------------------------------------------------
   // Drawing helpers
@@ -250,8 +289,8 @@ const Game = (() => {
   function setupGeometry() {
     viewW = Math.max(320, window.innerWidth || 1280);
     viewH = Math.max(360, window.innerHeight || 720);
-    // Internal render resolution: DPR capped at 2, automatically lowered if the device cannot keep up.
-    dpr = Math.min(window.devicePixelRatio || 1, 2) * renderScale;
+    // Internal render resolution: fixed at DPR capped at 2 (never downscaled).
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
     const pxW = Math.max(1, Math.round(viewW * dpr));
     const pxH = Math.max(1, Math.round(viewH * dpr));
     if (canvas.width !== pxW) canvas.width = pxW;
@@ -317,6 +356,8 @@ const Game = (() => {
     }
     laneSprites = sprites;
     if (gpuActive && GameGPU.isActive()) GameGPU.uploadSprites(laneSprites);
+    laneLabels = bindings.map(code => keyLabel(code));
+    resetDrawCaches();
     healthGrad = null; healthGradKey = '';
     bgDirty = true;
   }
@@ -385,6 +426,7 @@ const Game = (() => {
       gpuActive = true;
       canvas.style.display = 'none';
       gpuCanvas.style.display = 'block';
+      if (perfFix('bg')) bgCanvas.style.display = 'none';
     } catch (err) {
       console.warn('[QuaverWeb] WebGPU unavailable, using Canvas 2D:', err && err.message ? err.message : err);
     }
@@ -396,6 +438,8 @@ const Game = (() => {
     gpuCanvas.style.display = 'none';
     canvas.style.display = 'block';
     ctx = mainCtx;
+    if (perfFix('bg')) bgCanvas.style.display = 'block';
+    if (hudCanvas) hudCanvas.style.display = hudIsMerged() ? 'none' : '';
     if (reason) console.warn('[QuaverWeb] WebGPU disabled:', reason);
   }
 
@@ -443,14 +487,18 @@ const Game = (() => {
     AudioEngine.loadHitsound().catch(() => {});
 
     g.endRawMs = Math.max(AudioEngine.getBufferDurationMs(), chart.lastTime + 250) + 600 + Math.max(0, g.offsetMs);
+    particlePool.length = 0;
+    perfClock.start = 0;
     await initRenderer();
     setupGeometry();
+    if (hudCanvas) hudCanvas.style.display = hudIsMerged() ? 'none' : '';
+    if (perfFix('bg')) bgCanvas.style.display = gpuActive ? 'none' : 'block';
+    if (perfOverlay) perfOverlay.style.display = 'block';
 
     await AudioEngine.playFrom(-LEAD_IN_SECONDS);
     if (token !== runToken) return;
     g.phase = 'playing';
     lastFrameTs = performance.now();
-    perfSlowScore = 0;
     startLoop();
   }
 
@@ -460,6 +508,9 @@ const Game = (() => {
     AudioEngine.stopSource();
     heldKeys.clear();
     resetPointerInput();
+    if (hudCanvas) hudCanvas.style.display = '';
+    if (perfOverlay) perfOverlay.style.display = 'none';
+    particlePool.length = 0;
     g = null;
     chart = null;
     notes = [];
@@ -505,7 +556,6 @@ const Game = (() => {
     g.resuming = false;
     g.phase = 'playing';
     lastFrameTs = performance.now();
-    perfSlowScore = 0;
     startLoop();
     return true;
   }
@@ -579,24 +629,46 @@ const Game = (() => {
     const rawDt = Math.max(0, (ts - lastFrameTs) / 1000);
     const dt = Math.min(0.05, rawDt);
     lastFrameTs = ts;
+    const jsStart = performance.now();
     update(dt);
     if (g && g.phase === 'playing') {
-      // Adaptive render resolution: if the device is consistently dropping frames with lots of
-      // notes on screen, lower the canvas backing resolution (CSS size stays the same) until
-      // it can hold 60 FPS again.
-      if (rawDt > 0 && rawDt < 0.2 && g.rawTime > -LEAD_IN_SECONDS * 1000 + 400) {
-        perfSlowScore = perfSlowScore * 0.97 + (rawDt > 0.023 ? 1 : 0);
-        if (perfSlowScore >= 3.0 && renderScale > 0.601) {
-          renderScale = Math.max(0.6, renderScale * 0.85);
-          perfSlowScore = 0;
-          setupGeometry();
-        }
-      }
       render();
+      const jsMs = performance.now() - jsStart;
+      updatePerfOverlay(rawDt, jsMs);
       rafId = requestAnimationFrame(frame);
     } else {
       running = false;
     }
+  }
+
+  function updatePerfOverlay(rawDt, jsMs) {
+    if (!SHOW_PERF_HUD) return;
+    if (!perfOverlay) {
+      perfOverlay = document.createElement('div');
+      perfOverlay.id = 'perf-hud';
+      perfOverlay.style.cssText = 'position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:10000;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fe8f2;background:rgba(8,10,12,.78);border:1px solid rgba(38,219,233,.45);border-radius:4px;padding:4px 8px;pointer-events:none;white-space:pre;text-align:center;contain:layout paint;';
+      document.body.appendChild(perfOverlay);
+    }
+    const pc = perfClock;
+    const now = performance.now();
+    if (!pc.start) pc.start = now;
+    pc.frames += 1;
+    pc.dtSum += rawDt * 1000;
+    if (rawDt * 1000 > pc.dtMax) pc.dtMax = rawDt * 1000;
+    pc.jsSum += jsMs;
+    if (jsMs > pc.jsMax) pc.jsMax = jsMs;
+    if (rawDt > 0.025) pc.drops += 1;
+    const elapsed = now - pc.start;
+    if (elapsed < 500) return;
+    const fps = pc.frames * 1000 / elapsed;
+    const avg = pc.dtSum / pc.frames;
+    const jsAvg = pc.jsSum / pc.frames;
+    const flags = PERF_ONLY.size ? ` · only ${Array.from(PERF_ONLY).join(',')}` : (PERF_OFF.size ? ` · off ${Array.from(PERF_OFF).join(',')}` : '');
+    perfOverlay.textContent =
+      `FPS ${fps.toFixed(0)} · frame ${avg.toFixed(1)}ms (max ${pc.dtMax.toFixed(1)}) · >25ms ${pc.drops}\n` +
+      `JS ${jsAvg.toFixed(2)}ms (max ${pc.jsMax.toFixed(1)}) · particles ${g ? g.particles.length : 0} · keys/s ${(pc.keys * 1000 / elapsed).toFixed(0)}\n` +
+      `renderer ${gpuActive ? 'webgpu' : 'canvas2d'} · dpr ${dpr.toFixed(2)}${flags}`;
+    pc.start = now; pc.frames = 0; pc.dtSum = 0; pc.dtMax = 0; pc.jsSum = 0; pc.jsMax = 0; pc.keys = 0; pc.drops = 0;
   }
 
   // ------------------------------------------------------------
@@ -682,24 +754,46 @@ const Game = (() => {
     const cx = laneCenters[lane] !== undefined ? laneCenters[lane] : laneX + lane * laneW + laneW / 2;
     const counts = { marvelous: 5, perfect: 4, great: 3, good: 2, okay: 1, miss: 0 };
     const count = counts[j] || 0;
+    const cached = perfFix('cache');
+    const colors = [color, '#ffffff', JUDGEMENTS[j].color];
+    let rgbList = null;
+    if (cached) {
+      const laneRgb = laneRgbList[lane] || [1, 1, 1];
+      let jr = judgeColorRgb[j];
+      if (!jr) {
+        const c = hexToRgb(JUDGEMENTS[j].color);
+        jr = judgeColorRgb[j] = { r: c.r, g: c.g, b: c.b };
+      }
+      rgbList = [
+        { r: laneRgb[0] * 255, g: laneRgb[1] * 255, b: laneRgb[2] * 255 },
+        { r: 255, g: 255, b: 255 },
+        jr
+      ];
+    }
     for (let i = 0; i < count; i++) {
       const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.0;
       const speed = 80 + Math.random() * 210;
       const life = 0.24 + Math.random() * 0.28;
-      const colors = [color, '#ffffff', JUDGEMENTS[j].color];
-      const pc = hexToRgb(colors[i % colors.length]);
-      g.particles.push({
-        x: cx + (Math.random() - 0.5) * laneW * 0.5,
-        y: hitLineY + (Math.random() - 0.5) * 6,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 20,
-        life, maxLife: life,
-        size: 1.4 + Math.random() * 2,
-        color: colors[i % colors.length],
-        r: pc.r / 255, g: pc.g / 255, b: pc.b / 255
-      });
+      const ci = i % 3;
+      const pc = cached ? rgbList[ci] : hexToRgb(colors[ci]);
+      const p = cached ? (particlePool.pop() || {}) : {};
+      p.x = cx + (Math.random() - 0.5) * laneW * 0.5;
+      p.y = hitLineY + (Math.random() - 0.5) * 6;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed - 20;
+      p.life = life;
+      p.maxLife = life;
+      p.size = 1.4 + Math.random() * 2;
+      p.color = colors[ci];
+      p.r = pc.r / 255;
+      p.g = pc.g / 255;
+      p.b = pc.b / 255;
+      g.particles.push(p);
     }
-    if (g.particles.length > 160) g.particles.splice(0, g.particles.length - 160);
+    if (g.particles.length > 160) {
+      const removed = g.particles.splice(0, g.particles.length - 160);
+      if (cached) for (const p of removed) particlePool.push(p);
+    }
   }
 
   function finishHold(n, lane, j, opts = {}) {
@@ -765,10 +859,20 @@ const Game = (() => {
     }
 
     const particles = g.particles;
+    const pooled = perfFix('cache');
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
-      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      if (p.life <= 0) {
+        if (pooled) {
+          particlePool.push(p);
+          particles[i] = particles[particles.length - 1];
+          particles.pop();
+        } else {
+          particles.splice(i, 1);
+        }
+        continue;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vy += 920 * dt;
@@ -834,6 +938,7 @@ const Game = (() => {
     if (heldKeys.has(code)) return true;
     if (AudioEngine.getSongTimeMs() < 0) return true;
     heldKeys.add(code);
+    if (SHOW_PERF_HUD) perfClock.keys += 1;
 
     const t = AudioEngine.getSongTimeMs() + g.offsetMs;
     g.playTime = t;
@@ -904,7 +1009,12 @@ const Game = (() => {
       } else {
         disableGpu('device lost');
         renderScene2d();
+        if (hudIsMerged()) { renderHud(true); return; }
       }
+    } else if (hudIsMerged()) {
+      renderScene2d();
+      renderHud(true);
+      return;
     } else {
       renderScene2d();
     }
@@ -926,17 +1036,23 @@ const Game = (() => {
 
   function renderScene2d() {
     reset2dTarget();
-    ctx.drawImage(bgCanvas, 0, 0, viewW, viewH);
+    if (perfFix('bg')) ctx.clearRect(0, 0, viewW, viewH);
+    else ctx.drawImage(bgCanvas, 0, 0, viewW, viewH);
     drawLaneGlow();
     drawNotes();
     drawReceptors();
     drawParticles();
   }
 
-  function renderHud() {
+  function renderHud(merged) {
     if (!hudCtx) return;
-    ctx = hudCtx;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (merged) {
+      ctx = mainCtx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      ctx = hudCtx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     ctx.shadowBlur = 0;
@@ -945,7 +1061,7 @@ const Game = (() => {
     ctx.shadowOffsetY = 0;
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
-    ctx.clearRect(0, 0, viewW, viewH);
+    if (!merged) ctx.clearRect(0, 0, viewW, viewH);
     drawReceptorLabels();
     drawHUD();
     drawCombo();
@@ -1194,6 +1310,14 @@ const Game = (() => {
     const half = receptorHalfHeight();
     const labelY = hitLineY + half + 16;
     if (!(viewW > 420 && labelY < viewH - 34)) return;
+    if (perfFix('text')) {
+      for (let i = 0; i < laneCount; i++) {
+        const active = heldKeys.has(bindings[i]) || activeHolds[i].length > 0;
+        drawTextSprite(`label-${i}`, laneLabels[i] || keyLabel(bindings[i]), laneCenters[i], labelY, labelFont,
+          active ? '#ffffff' : 'rgba(225, 225, 225, 0.42)', 'center', { baseline: 'middle' });
+      }
+      return;
+    }
     ctx.font = labelFont;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1258,8 +1382,73 @@ const Game = (() => {
     ctx.fillText(text, x, y);
   }
 
+  // ?fix=text: rasterise each HUD string into a tiny offscreen canvas only when its text changes,
+  // then just blit the cached sprite each frame.
+  function drawTextSprite(id, text, x, y, font, color, align, opts) {
+    opts = opts || {};
+    const baseline = opts.baseline || 'alphabetic';
+    const outline = opts.outline || null;
+    const key = `${text}\u0001${font}\u0001${color}\u0001${align}\u0001${baseline}\u0001${opts.shadow ? 1 : 0}\u0001${outline ? `${outline.color}|${outline.width}|${outline.lineJoin || 'miter'}` : ''}`;
+    let sp = textSprites[id];
+    if (!sp) {
+      sp = textSprites[id] = { key: '', canvas: document.createElement('canvas'), w: 0, h: 0, pad: 0, by: 0 };
+    }
+    if (sp.key !== key) {
+      const c = sp.canvas;
+      let g = c.getContext('2d');
+      g.font = font;
+      g.textBaseline = baseline;
+      const m = g.measureText(text);
+      const px = /([0-9.]+)px/.exec(font);
+      const fontSize = px ? parseFloat(px[1]) : 12;
+      const outlinePad = outline ? Math.ceil(outline.width / 2) + 1 : 0;
+      const pad = Math.max(outlinePad, opts.shadow ? 2 : 0) + 1;
+      const asc = Math.max(1, Math.ceil(m.actualBoundingBoxAscent !== undefined ? m.actualBoundingBoxAscent : fontSize * 0.8));
+      const desc = Math.max(1, Math.ceil(m.actualBoundingBoxDescent !== undefined ? m.actualBoundingBoxDescent : fontSize * 0.25));
+      const bw = Math.max(1, Math.ceil(m.width)) + pad * 2;
+      const bh = asc + desc + pad * 2;
+      c.width = Math.max(1, Math.ceil(bw * dpr));
+      c.height = Math.max(1, Math.ceil(bh * dpr));
+      g = c.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, bw, bh);
+      g.font = font;
+      g.textAlign = 'left';
+      g.textBaseline = baseline;
+      const by = pad + asc;
+      if (opts.shadow) {
+        g.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        g.fillText(text, pad, by + 2);
+      }
+      if (outline) {
+        g.strokeStyle = outline.color;
+        g.lineWidth = outline.width;
+        g.lineJoin = outline.lineJoin || 'miter';
+        g.strokeText(text, pad, by);
+      }
+      g.fillStyle = color;
+      g.fillText(text, pad, by);
+      sp.key = key; sp.w = bw; sp.h = bh; sp.pad = pad; sp.by = by;
+    }
+    let dx;
+    if (align === 'right') dx = x - (sp.w - sp.pad);
+    else if (align === 'center') dx = x - sp.w / 2;
+    else dx = x - sp.pad;
+    ctx.drawImage(sp.canvas, dx, y - sp.by, sp.w, sp.h);
+  }
+
   function drawHUD() {
     const W = viewW, H = viewH;
+    if (perfFix('text')) {
+      drawTextSprite('hud-score', String(g.score).padStart(7, '0'), 22, 40, '600 30px Inter, sans-serif', '#f4f4f4', 'left', { shadow: true });
+      drawTextSprite('hud-rating', g.rating != null ? formatRating(g.rating) : '—', 22, 67, '500 20px Inter, sans-serif', '#e4e4e4', 'left', { shadow: true });
+      drawTextSprite('hud-acc', `${gradeLetter(g.accuracy)} ${g.accuracy.toFixed(2)}%`, W - 22, 40, '600 28px Inter, sans-serif', '#f4f4f4', 'right', { shadow: true });
+      drawTextSprite('hud-kps', String(getKps()), W - 22, 67, '500 20px Inter, sans-serif', '#e4e4e4', 'right', { shadow: true });
+      drawTextSprite('hud-elapsed', formatTime(Math.max(0, g.rawTime)), 22, H - 14, '500 18px Inter, sans-serif', 'rgba(242, 242, 242, 0.94)', 'left', { shadow: true });
+      drawTextSprite('hud-remaining', `-${formatTime(Math.max(0, g.endRawMs - Math.max(0, g.rawTime)))}`, W - 22, H - 14, '500 18px Inter, sans-serif', 'rgba(242, 242, 242, 0.94)', 'right', { shadow: true });
+      drawHealthBar();
+      return;
+    }
     ctx.textBaseline = 'alphabetic';
 
     // Top-left: score + map rating
@@ -1332,6 +1521,17 @@ const Game = (() => {
     const scale = 1 + 0.09 * Math.max(0, 1 - age / 0.1);
     const size = clamp(viewW * 0.044, 38, 62);
     const cy = viewH * 0.5 - 44;
+    if (perfFix('text')) {
+      ctx.save();
+      ctx.translate(viewW / 2, cy);
+      ctx.scale(scale, scale);
+      drawTextSprite('combo', String(g.combo), 0, 0, `700 ${Math.round(size)}px Inter, sans-serif`, 'rgba(17, 25, 32, 0.74)', 'center', {
+        baseline: 'middle',
+        outline: { color: '#25c8e2', width: Math.max(2.5, size * 0.05), lineJoin: 'round' }
+      });
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.translate(viewW / 2, cy);
     ctx.scale(scale, scale);
@@ -1362,18 +1562,41 @@ const Game = (() => {
     ctx.font = '700 11px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const w = ctx.measureText(meta.short).width + 28;
+    const cached = perfFix('cache');
+    let w;
+    if (cached) {
+      w = judgeWidthCache[lj.key];
+      if (w === undefined) {
+        w = ctx.measureText(meta.short).width + 28;
+        judgeWidthCache[lj.key] = w;
+      }
+    } else {
+      w = ctx.measureText(meta.short).width + 28;
+    }
     const h = 23;
     const x = viewW / 2 - w / 2;
     rr(x, y - h / 2, w, h, h / 2);
     ctx.fillStyle = 'rgba(13, 15, 19, 0.8)';
     ctx.fill();
     if (lj.key === 'marvelous') {
-      const grad = ctx.createLinearGradient(x, 0, x + w, 0);
-      grad.addColorStop(0, '#22d3ee');
-      grad.addColorStop(0.5, '#f6e36b');
-      grad.addColorStop(1, '#fb7185');
-      ctx.strokeStyle = grad;
+      if (cached) {
+        const gk = `${x.toFixed(2)}|${w.toFixed(2)}`;
+        let grad = judgeGradCache[gk];
+        if (!grad) {
+          grad = ctx.createLinearGradient(x, 0, x + w, 0);
+          grad.addColorStop(0, '#22d3ee');
+          grad.addColorStop(0.5, '#f6e36b');
+          grad.addColorStop(1, '#fb7185');
+          judgeGradCache[gk] = grad;
+        }
+        ctx.strokeStyle = grad;
+      } else {
+        const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+        grad.addColorStop(0, '#22d3ee');
+        grad.addColorStop(0.5, '#f6e36b');
+        grad.addColorStop(1, '#fb7185');
+        ctx.strokeStyle = grad;
+      }
     } else {
       ctx.strokeStyle = meta.color;
     }
@@ -1468,7 +1691,7 @@ const Game = (() => {
       skinId: g.skinId,
       rating: g.rating,
       scrollFactor: g.scrollFactor,
-      renderScale,
+      renderScale: 1,
       renderer: gpuActive ? 'webgpu' : 'canvas2d',
       gpu: typeof GameGPU !== 'undefined' ? GameGPU.getStatus() : null,
       touches: activePointers.size,

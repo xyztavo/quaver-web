@@ -17,6 +17,8 @@ const AudioEngine = (() => {
   let hitBuffer = null;
   let hitPromise = null;
   let hitPlays = 0;
+  let hitBus = null;
+  let hitVoiceTimes = [];
 
   function getContext() {
     if (ctx) return ctx;
@@ -110,11 +112,35 @@ const AudioEngine = (() => {
     return hitPromise;
   }
 
+  function disconnectHitsoundNode() {
+    try { this.disconnect(); } catch (e) { /* ok */ }
+  }
+
   function playHitsound() {
     if (!hitBuffer) return;
     const c = ctx;
     if (!c || c.state !== 'running') return;
     try {
+      if (perfFix('cache')) {
+        // Reuse one persistent gain bus and disconnect finished voices via a shared
+        // handler (no per-hit GainNode / closure churn, no voice accumulation).
+        if (!hitBus) {
+          hitBus = c.createGain();
+          hitBus.gain.value = HITSOUND_VOLUME;
+          hitBus.connect(c.destination);
+        }
+        const now = c.currentTime;
+        while (hitVoiceTimes.length && now - hitVoiceTimes[0] > 0.09) hitVoiceTimes.shift();
+        if (hitVoiceTimes.length >= 16) return;
+        hitVoiceTimes.push(now);
+        const src = c.createBufferSource();
+        src.buffer = hitBuffer;
+        src.connect(hitBus);
+        src.onended = disconnectHitsoundNode;
+        hitPlays += 1;
+        src.start();
+        return;
+      }
       const src = c.createBufferSource();
       src.buffer = hitBuffer;
       const gain = c.createGain();
@@ -190,7 +216,7 @@ const AudioEngine = (() => {
     playFrom,
     loadHitsound,
     playHitsound,
-    getHitsoundStats: () => ({ loaded: Boolean(hitBuffer), plays: hitPlays }),
+    getHitsoundStats: () => ({ loaded: Boolean(hitBuffer), plays: hitPlays, voices: hitVoiceTimes.length, bus: Boolean(hitBus) }),
     getSongTimeMs,
     pauseTimeMs,
     getState: () => ctx ? ctx.state : 'uninitialized',
