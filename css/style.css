@@ -403,13 +403,16 @@ a { color: inherit; }
 }
 @keyframes diffIn { from { opacity: 0; transform: translateX(44px); } to { opacity: 1; transform: none; } }
 .diff-row:hover { background: #242424; border-color: var(--cyan); transform: translateX(-4px); }
-.diff-row.selected { background: #20282d; border-color: var(--cyan); box-shadow: 0 0 0 1px rgba(0, 229, 255, .32), inset 3px 0 0 var(--cyan); }
+.diff-row.selected { background: #20282d; border-color: var(--cyan); box-shadow: inset 2px 0 0 var(--cyan); }
 .diff-row-grade { flex: 0 0 44px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; }
 .diff-row-grade img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .diff-row-grade .none { width: 30px; height: 30px; border: 1px dashed #3d3d3d; border-radius: 50%; opacity: .65; }
-/* Native Quaver V1 song-select difficulty bar: 724x42 textures drawn at half size (352x21). */
+/* Native Quaver V1 song-select difficulty bar, slimmed to a subtle line (textures 724x42). */
 .diff-row-bar {
-  position: relative; display: block; width: min(352px, 100%); height: 18px; flex: 0 0 auto;
+  position: relative; display: block; width: min(300px, 100%); height: 12px; flex: 0 0 auto;
+}
+.diff-row-bar::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .55;
   background: url('https://cdn.jsdelivr.net/gh/Quaver/Quaver.Resources@master/Quaver.Resources/Textures/UI/SongSelect/difficultybar-bg.png') center / 100% 100% no-repeat;
 }
 .diff-row-bar-fill {
