@@ -28,6 +28,7 @@ const GameGPU = (() => {
   let instanceBuffer = null;
   let instanceCapacity = 0;
   let instances = new Float32Array(0);
+  const uniformData = new Float32Array(4);
   let count = 0;
   let active = false;
   let lost = false;
@@ -341,7 +342,11 @@ const GameGPU = (() => {
     viewW = Math.max(1, w);
     viewH = Math.max(1, h);
     count = 0;
-    device.queue.writeBuffer(uniformBuffer, 0, new Float32Array([viewW, viewH, 0, 0]));
+    uniformData[0] = viewW;
+    uniformData[1] = viewH;
+    uniformData[2] = 0;
+    uniformData[3] = 0;
+    device.queue.writeBuffer(uniformBuffer, 0, uniformData);
     // Background quad is always instance 0.
     pushInstance(0, 0, viewW, viewH, 0, 0, 1, 1, 1, 1, 1, 1, 0);
   }
@@ -372,7 +377,7 @@ const GameGPU = (() => {
       return;
     }
     if (count > 1) {
-      device.queue.writeBuffer(instanceBuffer, 0, instances.subarray(0, count * INSTANCE_FLOATS));
+      device.queue.writeBuffer(instanceBuffer, 0, instances.buffer, 0, count * INSTANCE_FLOATS * 4);
     }
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({

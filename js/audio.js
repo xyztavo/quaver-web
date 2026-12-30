@@ -154,9 +154,27 @@ const AudioEngine = (() => {
   }
 
   /**
+   * Estimate the time (in seconds) between a sample leaving the audio graph and being
+   * heard on the output device.  Native Quaver compensates for this output latency so
+   * the gameplay clock lines up with the music the player actually hears; browsers
+   * expose the same information via AudioContext.baseLatency / outputLatency.
+   */
+  function getOutputLatencySeconds() {
+    if (!ctx) return 0;
+    let total = 0;
+    const out = Number(ctx.outputLatency);
+    const base = Number(ctx.baseLatency);
+    if (Number.isFinite(out) && out > 0 && out < 1) total += out;
+    if (Number.isFinite(base) && base > 0 && base < 1) total += base;
+    return clamp(total, 0, MAX_AUDIO_LATENCY_SECONDS);
+  }
+
+  /**
    * Starts or resumes playback so that:
    *   songTimeMs = (audioContext.currentTime - startTimeSec) * 1000
-   * songTimeSec < 0 schedules the track to start after -songTimeSec seconds (lead-in).
+   * represents the audio that is currently audible at the output, not just what has
+   * been queued in the audio graph.  songTimeSec < 0 schedules the track to start
+   * after -songTimeSec seconds (lead-in).
    */
   async function playFrom(songTimeSec) {
     if (!buffer) throw new UserError('No audio track has been prepared.');
@@ -166,17 +184,21 @@ const AudioEngine = (() => {
     }
     stopSource();
     const now = c.currentTime;
-    let startAt;
+    const latency = getOutputLatencySeconds();
     let when;
     let offset;
+    let startAt;
     if (songTimeSec < 0) {
-      startAt = now - songTimeSec;
-      when = startAt;
       offset = 0;
+      when = now - songTimeSec;
+      // The first sample reaches the speakers at when + latency; that is chart time 0.
+      startAt = when + latency;
     } else {
-      when = now + RESUME_GAP_SECONDS;
-      startAt = when - songTimeSec;
       offset = songTimeSec;
+      // Keep the same pause/resume gap as before by folding the output latency into it.
+      const gap = Math.max(0.01, RESUME_GAP_SECONDS - latency);
+      when = now + gap;
+      startAt = when + latency - offset;
     }
     if (offset < buffer.duration - 0.01) {
       const src = c.createBufferSource();
@@ -219,6 +241,7 @@ const AudioEngine = (() => {
     getHitsoundStats: () => ({ loaded: Boolean(hitBuffer), plays: hitPlays, voices: hitVoiceTimes.length, bus: Boolean(hitBus) }),
     getSongTimeMs,
     pauseTimeMs,
+    getLatencyMs: () => getOutputLatencySeconds() * 1000,
     getState: () => ctx ? ctx.state : 'uninitialized',
     getBufferDurationMs: () => buffer ? buffer.duration * 1000 : 0
   };

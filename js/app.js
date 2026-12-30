@@ -89,6 +89,8 @@ const App = (() => {
       offsetMs: settings.offsetMs,
       volume: settings.volume,
       skin: settings.skin,
+      smoothTiming: settings.smoothTiming !== false,
+      showFps: Boolean(settings.showFps),
       bindings: { Keys4: settings.bindings.Keys4.slice(), Keys7: settings.bindings.Keys7.slice() }
     };
   }
@@ -323,7 +325,7 @@ const App = (() => {
     if (!['home', 'maps', 'skins', 'jukebox'].includes(name)) return;
     if (state.optionsOpen) closeOptions();
     if (state.loginOpen) closeLoginDialog();
-    if (state.screen === 'game') hideGameOverlays();
+    if (state.screen === 'game') { hideGameOverlays(); document.body.classList.remove('in-game'); }
     const prevScreen = state.screen;
     if (prevScreen === 'maps' && name !== 'maps') stopPreview();
     if (name === 'jukebox') stopPreview();
@@ -347,10 +349,12 @@ const App = (() => {
     if (name === 'skins') onEnterSkins();
     if (name === 'jukebox') onEnterJukebox();
     if (name === 'home') { updateHomeStats(); setHomeSelection(state.homeIndex); }
+    tickClock();
   }
 
   function showGameScreen() {
     state.screen = 'game';
+    document.body.classList.add('in-game');
     $$('.menu-screen').forEach(sec => sec.classList.remove('active'));
     const game = $('#screen-game');
     if (game) game.classList.add('active');
@@ -361,7 +365,9 @@ const App = (() => {
   function hideGameScreen() {
     const game = $('#screen-game');
     if (game) game.classList.remove('active');
+    document.body.classList.remove('in-game');
     hideGameOverlays();
+    tickClock();
   }
 
   function hideGameOverlays() {
@@ -1791,7 +1797,7 @@ const App = (() => {
       const frac = clamp(count / total, 0, 1);
       return `<div class="rs-judge-row" data-judge="${k}" data-count="${count}" data-target="${frac.toFixed(8)}" style="--jc:${RS_JUDGE_COLORS[k]}">
         <span class="rs-judge-flag"></span>
-        <span class="rs-judge-bar"></span>
+        <span class="rs-judge-bar" style="width:${(frac * 100).toFixed(4)}%;transform:scaleX(0)"></span>
         <img class="rs-judge-icon" src="${ASSETS.judge(k)}" alt="${escapeHtml(JUDGEMENTS[k].label)}" onerror="this.style.visibility='hidden'">
         <span class="rs-judge-pct">(${(frac * 100).toFixed(2)}%)</span>
         <span class="rs-judge-count">${formatNumber(count)}</span>
@@ -2132,10 +2138,9 @@ const App = (() => {
     const ease = t => 1 - Math.pow(1 - t, 5); // OutQuint
     const apply = (e) => {
       for (const row of rows) {
-        const target = Number(row.dataset.target || 0) * 100;
         const full = Number(row.dataset.count || 0);
         const bar = row.querySelector('.rs-judge-bar');
-        if (bar) bar.style.width = `${(target * e).toFixed(3)}%`;
+        if (bar) bar.style.transform = `scaleX(${e.toFixed(4)})`;
         const cnt = row.querySelector('.rs-judge-count');
         if (cnt) cnt.textContent = formatNumber(Math.round(full * e));
       }
@@ -2178,6 +2183,7 @@ const App = (() => {
     const overlay = $('#results-overlay');
     overlay.classList.add('show');
     document.body.classList.add('results-open');
+    tickClock();
     setMobilePauseVisible(false);
     setupResults(s);
   }
@@ -2197,6 +2203,12 @@ const App = (() => {
     if (offOut) offOut.textContent = `${settings.offsetMs > 0 ? '+' : ''}${settings.offsetMs} ms`;
     const volOut = $('#opt-volume-value');
     if (volOut) volOut.textContent = `${settings.volume}%`;
+    $$('input[type="checkbox"][data-toggle]').forEach(input => {
+      const key = input.dataset.toggle;
+      input.checked = Boolean(settings[key]);
+      const out = document.getElementById(`${input.id}-value`);
+      if (out) out.textContent = input.checked ? 'ON' : 'OFF';
+    });
   }
 
   function onRangeInput(event) {
@@ -2217,6 +2229,17 @@ const App = (() => {
     saveSettings();
     syncOptionsUI();
     if (state.currentRun && key === 'volume') AudioEngine.setVolume(settings.volume);
+  }
+
+  function onToggleChange(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.type !== 'checkbox' || !input.dataset.toggle) return;
+    const key = input.dataset.toggle;
+    if (key === 'smoothTiming') settings.smoothTiming = Boolean(input.checked);
+    else if (key === 'showFps') settings.showFps = Boolean(input.checked);
+    else return;
+    saveSettings();
+    syncOptionsUI();
   }
 
   function renderOptionKeys() {
@@ -2621,6 +2644,7 @@ const App = (() => {
     updateJukeboxProgress();
   }
 
+  let jukeboxProgressRaf = 0;
   function updateJukeboxProgress() {
     const cur = $('#jb-cur'), dur = $('#jb-dur'), prog = $('#jb-progress');
     const d = jukeboxAudio.duration;
@@ -2631,9 +2655,28 @@ const App = (() => {
       const fill = document.getElementById(id);
       if (fill) fill.style.width = `${pct.toFixed(2)}%`;
     }
-    if (cur) cur.textContent = formatClock(t);
-    if (dur) dur.textContent = hasDur ? formatClock(d) : '0:00';
-    if (prog) prog.setAttribute('aria-valuenow', String(Math.round(pct)));
+    const curText = formatClock(t);
+    if (cur && cur.textContent !== curText) cur.textContent = curText;
+    const durText = hasDur ? formatClock(d) : '0:00';
+    if (dur && dur.textContent !== durText) dur.textContent = durText;
+    if (prog) {
+      const v = String(Math.round(pct));
+      if (prog.getAttribute('aria-valuenow') !== v) prog.setAttribute('aria-valuenow', v);
+    }
+  }
+
+  // Drive the progress bars from rAF while playing instead of the coarse (~4 Hz) timeupdate
+  // event so the footer jukebox and full-screen progress glide smoothly like native Quaver.
+  function jukeboxProgressTick() {
+    jukeboxProgressRaf = 0;
+    if (!jukebox.current || jukeboxAudio.paused || jukeboxAudio.ended) return;
+    updateJukeboxProgress();
+    jukeboxProgressRaf = requestAnimationFrame(jukeboxProgressTick);
+  }
+
+  function ensureJukeboxProgressLoop() {
+    if (jukeboxProgressRaf) return;
+    jukeboxProgressRaf = requestAnimationFrame(jukeboxProgressTick);
   }
 
   function renderJukeboxQueue() {
@@ -2896,6 +2939,12 @@ const App = (() => {
     const rows = $$('#options-overlay .opt-row');
     const row = rows[state.optionsIndex];
     if (!row) return;
+    const toggle = row.querySelector('input[type="checkbox"][data-toggle]');
+    if (toggle) {
+      toggle.checked = !toggle.checked;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
     const input = row.querySelector('input[type="range"]');
     if (!input) return;
     const step = Number(input.step) || 1;
@@ -2980,7 +3029,7 @@ const App = (() => {
         if (code === 'Escape') { event.preventDefault(); if (!event.repeat) pauseGame(); return; }
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.repeat) { event.preventDefault(); return; }
-        const handled = Game.handleKeyDown(code);
+        const handled = Game.handleKeyDown(code, event.timeStamp);
         if (handled) event.preventDefault();
         return;
       }
@@ -3054,7 +3103,7 @@ const App = (() => {
   }
 
   function onWindowKeyUp(event) {
-    if (state.screen === 'game') Game.handleKeyUp(event.code);
+    if (state.screen === 'game') Game.handleKeyUp(event.code, event.timeStamp);
   }
 
   // ------------------------------------------------------------
@@ -3109,6 +3158,7 @@ const App = (() => {
     $('#options-close').addEventListener('click', closeOptions);
     $('#options-overlay').addEventListener('click', event => { if (event.target === event.currentTarget) closeOptions(); });
     document.addEventListener('input', onRangeInput);
+    document.addEventListener('change', onToggleChange);
     const selectOptionRow = event => {
       const row = event.target.closest && event.target.closest('.opt-row');
       if (!row) return;
@@ -3263,11 +3313,13 @@ const App = (() => {
       jukebox.skipStreak = 0;
       updateJukeboxButtons();
       renderJukeboxQueue();
+      ensureJukeboxProgressLoop();
     });
-    jukeboxAudio.addEventListener('play', () => { updateJukeboxButtons(); renderJukeboxQueue(); });
-    jukeboxAudio.addEventListener('pause', () => { updateJukeboxButtons(); renderJukeboxQueue(); });
+    jukeboxAudio.addEventListener('play', () => { updateJukeboxButtons(); renderJukeboxQueue(); ensureJukeboxProgressLoop(); });
+    jukeboxAudio.addEventListener('pause', () => { updateJukeboxButtons(); renderJukeboxQueue(); updateJukeboxProgress(); });
     jukeboxAudio.addEventListener('ended', () => jukeboxStep(1));
     jukeboxAudio.addEventListener('error', () => { if (jukebox.current) jukeboxHandleError(); });
+    jukeboxAudio.addEventListener('seeked', updateJukeboxProgress);
     jukeboxAudio.addEventListener('timeupdate', updateJukeboxProgress);
     jukeboxAudio.addEventListener('loadedmetadata', updateJukeboxProgress);
     jukeboxAudio.addEventListener('durationchange', updateJukeboxProgress);
@@ -3365,8 +3417,12 @@ const App = (() => {
   function tickClock() {
     const el = $('#top-clock');
     if (!el) return;
+    // Don't mutate the header DOM every second while it is hidden behind the playfield:
+    // that text/layout invalidation can cost a frame (most noticeable on 144 Hz displays).
+    if (document.body.classList.contains('in-game') && !document.body.classList.contains('results-open')) return;
     const d = new Date();
-    el.textContent = [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
+    const text = [d.getHours(), d.getMinutes(), d.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
+    if (el.textContent !== text) el.textContent = text;
   }
 
   // ------------------------------------------------------------

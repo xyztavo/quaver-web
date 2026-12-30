@@ -10,6 +10,7 @@ const UI_TEX = path => `${RES_CDN}Textures/UI/${path}`;
 const SKIN_TEX = path => `${RES_CDN}Textures/Skins/${path}`;
 const LEAD_IN_SECONDS = 2.0;
 const RESUME_GAP_SECONDS = 0.06;
+const MAX_AUDIO_LATENCY_SECONDS = 0.15;
 
 // Performance optimisations are ON by default. ?nofix=a,b (or ?fix=none) turns them off;
 // ?fix=a,b restricts them to only the listed ones for A/B testing; ?perf=1 shows the overlay.
@@ -71,6 +72,8 @@ const DEFAULT_SETTINGS = {
   offsetMs: 0,
   volume: 80,
   skin: 'quixotic',
+  smoothTiming: true,
+  showFps: false,
   bindings: {
     Keys4: DEFAULT_BINDINGS.Keys4.slice(),
     Keys7: DEFAULT_BINDINGS.Keys7.slice()
@@ -236,6 +239,8 @@ function sanitizeSettings(raw) {
     offsetMs: 0,
     volume: 80,
     skin: DEFAULT_SETTINGS.skin,
+    smoothTiming: DEFAULT_SETTINGS.smoothTiming,
+    showFps: DEFAULT_SETTINGS.showFps,
     bindings: { Keys4: DEFAULT_BINDINGS.Keys4.slice(), Keys7: DEFAULT_BINDINGS.Keys7.slice() }
   };
   if (!raw || typeof raw !== 'object') return result;
@@ -246,6 +251,8 @@ function sanitizeSettings(raw) {
   const volume = Number(raw.volume);
   if (Number.isFinite(volume)) result.volume = clamp(Math.round(volume), 0, 100);
   if (KNOWN_SKIN_IDS.includes(raw.skin)) result.skin = raw.skin;
+  if (raw.smoothTiming !== undefined) result.smoothTiming = Boolean(raw.smoothTiming);
+  if (raw.showFps !== undefined) result.showFps = Boolean(raw.showFps);
   if (raw.bindings && typeof raw.bindings === 'object') {
     ['Keys4', 'Keys7'].forEach(mode => {
       const expected = mode === 'Keys4' ? 4 : 7;

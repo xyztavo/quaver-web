@@ -24,8 +24,13 @@ const Game = (() => {
   const judgeColorRgb = Object.create(null);
   const textSprites = Object.create(null);
   let laneLabels = [];
+  let laneRgb255 = [];
   let perfOverlay = null;
+  let fpsOverlay = null;
+  const fpsClock = { frames: 0, elapsed: 0 };
   const perfClock = { start: 0, frames: 0, dtSum: 0, dtMax: 0, jsSum: 0, jsMax: 0, keys: 0, drops: 0 };
+  const PARTICLE_COUNTS = { marvelous: 5, perfect: 4, great: 3, good: 2, okay: 1, miss: 0 };
+  const WHITE_RGB = { r: 255, g: 255, b: 255 };
 
   // ?fix=bg: keep the static background+stage in its own composited layer instead of
   // re-blitting a full-screen canvas every frame. Main canvas becomes transparent.
@@ -62,7 +67,6 @@ const Game = (() => {
   let holdBodyW = 0;
   let noteRenderCursor = 0;
   let healthGrad = null;
-  let healthGradKey = '';
   let labelFont = '600 11px Inter, sans-serif';
 
   // Run data
@@ -322,7 +326,7 @@ const Game = (() => {
     lookaheadMs = (hitLineY + 160) / Math.max(0.05, scrollFactor);
 
     // Precompute everything the render loop needs per lane.
-    laneLefts = []; laneCenters = []; laneGlowGrads = []; laneRgbList = []; laneHoldOverlays = [];
+    laneLefts = []; laneCenters = []; laneGlowGrads = []; laneRgbList = []; laneRgb255 = []; laneHoldOverlays = [];
     const beamH = Math.min(hitLineY, 300);
     for (let i = 0; i < laneCount; i++) {
       const lx = laneX + i * laneW;
@@ -337,6 +341,7 @@ const Game = (() => {
       laneHoldOverlays.push(rgba(col, 0.2));
       const rgb = hexToRgb(col);
       laneRgbList.push([rgb.r / 255, rgb.g / 255, rgb.b / 255]);
+      laneRgb255.push(rgb);
     }
 
     holdBodyW = skinPack && skinPack.custom ? laneW * 0.42 : g && g.skinId === 'arrow' ? laneW * 0.3 : g && g.skinId === 'circle' ? laneW * 0.36 : noteW * 0.5;
@@ -358,7 +363,7 @@ const Game = (() => {
     if (gpuActive && GameGPU.isActive()) GameGPU.uploadSprites(laneSprites);
     laneLabels = bindings.map(code => keyLabel(code));
     resetDrawCaches();
-    healthGrad = null; healthGradKey = '';
+    healthGrad = null;
     bgDirty = true;
   }
 
@@ -385,6 +390,12 @@ const Game = (() => {
       skinId: skinId || 'quixotic',
       rating: (rating === null || rating === undefined || rating === '') ? null : (Number.isFinite(Number(rating)) ? Number(rating) : null),
       scrollFactor: speed * SCROLL_SPEED_BASE / 1000,
+      smoothTiming: settings.smoothTiming !== false,
+      visualTime: null,
+      displayScore: 0,
+      displayAccuracy: 100,
+      displayHealth: 100,
+      laneLight: new Array(laneCount).fill(0),
       stats: { marvelous: 0, perfect: 0, great: 0, good: 0, okay: 0, miss: 0 },
       processed: 0,
       accSum: 0,
@@ -438,6 +449,7 @@ const Game = (() => {
     gpuCanvas.style.display = 'none';
     canvas.style.display = 'block';
     ctx = mainCtx;
+    healthGrad = null;
     if (perfFix('bg')) bgCanvas.style.display = 'block';
     if (hudCanvas) hudCanvas.style.display = hudIsMerged() ? 'none' : '';
     if (reason) console.warn('[QuaverWeb] WebGPU disabled:', reason);
@@ -489,11 +501,14 @@ const Game = (() => {
     g.endRawMs = Math.max(AudioEngine.getBufferDurationMs(), chart.lastTime + 250) + 600 + Math.max(0, g.offsetMs);
     particlePool.length = 0;
     perfClock.start = 0;
+    fpsClock.frames = 0;
+    fpsClock.elapsed = 0;
     await initRenderer();
     setupGeometry();
     if (hudCanvas) hudCanvas.style.display = hudIsMerged() ? 'none' : '';
     if (perfFix('bg')) bgCanvas.style.display = gpuActive ? 'none' : 'block';
-    if (perfOverlay) perfOverlay.style.display = 'block';
+    if (perfOverlay) perfOverlay.style.display = SHOW_PERF_HUD ? 'block' : 'none';
+    setFpsOverlayVisible(Boolean(settings.showFps));
 
     await AudioEngine.playFrom(-LEAD_IN_SECONDS);
     if (token !== runToken) return;
@@ -510,6 +525,7 @@ const Game = (() => {
     resetPointerInput();
     if (hudCanvas) hudCanvas.style.display = '';
     if (perfOverlay) perfOverlay.style.display = 'none';
+    setFpsOverlayVisible(false);
     particlePool.length = 0;
     g = null;
     chart = null;
@@ -527,6 +543,7 @@ const Game = (() => {
     g.pauseRawMs = pausedRaw;
     g.rawTime = pausedRaw;
     g.playTime = pausedRaw + g.offsetMs;
+    g.visualTime = g.playTime;
     g.phase = 'paused';
     stopLoop();
     resetPointerInput();
@@ -554,6 +571,7 @@ const Game = (() => {
       return false;
     }
     g.resuming = false;
+    g.visualTime = null;
     g.phase = 'playing';
     lastFrameTs = performance.now();
     startLoop();
@@ -587,7 +605,7 @@ const Game = (() => {
     activePointers.set(event.pointerId, lane);
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch (e) { /* ok */ }
     pointerLaneCounts[lane]++;
-    if (pointerLaneCounts[lane] === 1) handleKeyDown(bindings[lane]);
+    if (pointerLaneCounts[lane] === 1) handleKeyDown(bindings[lane], event.timeStamp);
   }
 
   function releasePointer(event) {
@@ -595,7 +613,7 @@ const Game = (() => {
     if (lane === undefined) return;
     activePointers.delete(event.pointerId);
     pointerLaneCounts[lane] = Math.max(0, pointerLaneCounts[lane] - 1);
-    if (pointerLaneCounts[lane] === 0) handleKeyUp(bindings[lane]);
+    if (pointerLaneCounts[lane] === 0) handleKeyUp(bindings[lane], event.timeStamp);
   }
 
   [canvas, gpuCanvas].forEach(target => {
@@ -630,15 +648,44 @@ const Game = (() => {
     const dt = Math.min(0.05, rawDt);
     lastFrameTs = ts;
     const jsStart = performance.now();
-    update(dt);
+    update(dt, rawDt);
     if (g && g.phase === 'playing') {
       render();
       const jsMs = performance.now() - jsStart;
       updatePerfOverlay(rawDt, jsMs);
+      updateFpsCounter(rawDt);
       rafId = requestAnimationFrame(frame);
     } else {
       running = false;
     }
+  }
+
+  function setFpsOverlayVisible(visible) {
+    if (visible) {
+      if (!fpsOverlay) {
+        fpsOverlay = document.createElement('div');
+        fpsOverlay.id = 'fps-counter';
+        fpsOverlay.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:10000;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9fe8f2;background:rgba(8,10,12,.6);border:1px solid rgba(38,219,233,.28);border-radius:3px;padding:2px 7px;pointer-events:none;white-space:nowrap;contain:layout paint;';
+        document.body.appendChild(fpsOverlay);
+      }
+      fpsClock.frames = 0;
+      fpsClock.elapsed = 0;
+      fpsOverlay.textContent = '';
+      fpsOverlay.style.display = 'block';
+    } else if (fpsOverlay) {
+      fpsOverlay.style.display = 'none';
+    }
+  }
+
+  function updateFpsCounter(rawDt) {
+    if (!settings.showFps || !fpsOverlay || fpsOverlay.style.display === 'none') return;
+    fpsClock.frames += 1;
+    fpsClock.elapsed += rawDt;
+    if (fpsClock.elapsed < 0.5) return;
+    const fps = fpsClock.frames / fpsClock.elapsed;
+    fpsOverlay.textContent = `${fps.toFixed(0)} FPS · ${(1000 / Math.max(1, fps)).toFixed(1)} ms`;
+    fpsClock.frames = 0;
+    fpsClock.elapsed = 0;
   }
 
   function updatePerfOverlay(rawDt, jsMs) {
@@ -752,30 +799,24 @@ const Game = (() => {
   function spawnParticles(lane, j) {
     const color = laneColors[lane] || '#ffffff';
     const cx = laneCenters[lane] !== undefined ? laneCenters[lane] : laneX + lane * laneW + laneW / 2;
-    const counts = { marvelous: 5, perfect: 4, great: 3, good: 2, okay: 1, miss: 0 };
-    const count = counts[j] || 0;
+    const count = PARTICLE_COUNTS[j] || 0;
+    if (!count) return;
     const cached = perfFix('cache');
-    const colors = [color, '#ffffff', JUDGEMENTS[j].color];
-    let rgbList = null;
+    let colors = null;
+    let lanePc = null, judgePc = null;
     if (cached) {
-      const laneRgb = laneRgbList[lane] || [1, 1, 1];
-      let jr = judgeColorRgb[j];
-      if (!jr) {
-        const c = hexToRgb(JUDGEMENTS[j].color);
-        jr = judgeColorRgb[j] = { r: c.r, g: c.g, b: c.b };
-      }
-      rgbList = [
-        { r: laneRgb[0] * 255, g: laneRgb[1] * 255, b: laneRgb[2] * 255 },
-        { r: 255, g: 255, b: 255 },
-        jr
-      ];
+      lanePc = laneRgb255[lane] || WHITE_RGB;
+      judgePc = judgeColorRgb[j];
+      if (!judgePc) judgePc = judgeColorRgb[j] = hexToRgb(JUDGEMENTS[j].color);
+    } else {
+      colors = [color, '#ffffff', JUDGEMENTS[j].color];
     }
     for (let i = 0; i < count; i++) {
       const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.0;
       const speed = 80 + Math.random() * 210;
       const life = 0.24 + Math.random() * 0.28;
       const ci = i % 3;
-      const pc = cached ? rgbList[ci] : hexToRgb(colors[ci]);
+      const pc = cached ? (ci === 0 ? lanePc : ci === 1 ? WHITE_RGB : judgePc) : hexToRgb(colors[ci]);
       const p = cached ? (particlePool.pop() || {}) : {};
       p.x = cx + (Math.random() - 0.5) * laneW * 0.5;
       p.y = hitLineY + (Math.random() - 0.5) * 6;
@@ -784,7 +825,7 @@ const Game = (() => {
       p.life = life;
       p.maxLife = life;
       p.size = 1.4 + Math.random() * 2;
-      p.color = colors[ci];
+      p.color = cached ? (ci === 0 ? color : ci === 1 ? '#ffffff' : JUDGEMENTS[j].color) : colors[ci];
       p.r = pc.r / 255;
       p.g = pc.g / 255;
       p.b = pc.b / 255;
@@ -834,13 +875,49 @@ const Game = (() => {
     }
   }
 
-  function update(dt) {
+  // Frame-rate independent smoothing (native NumberDisplay / HealthBar lerps).
+  function approach(cur, target, dtMs, tauMs) {
+    if (!Number.isFinite(target)) return cur;
+    const diff = target - cur;
+    if (Math.abs(diff) <= 0.001) return target;
+    const k = tauMs <= 0 ? 1 : 1 - Math.exp(-dtMs / tauMs);
+    const next = cur + diff * k;
+    return Math.abs(target - next) <= 0.001 ? target : next;
+  }
+
+  function update(dt, rawDt) {
     if (!g || g.phase !== 'playing') return;
     g.rawTime = AudioEngine.getSongTimeMs();
     g.playTime = g.rawTime + g.offsetMs;
     const t = g.playTime;
+    const dtMs = Math.min(100, Math.max(0, (rawDt === undefined ? dt : rawDt) * 1000));
 
+    // Smooth visual clock (native "Smooth Audio/Frame Timing"): integrate frame delta so
+    // note motion is not quantised to Web Audio render quanta, and gently pull it back
+    // toward the audio clock. Judgements and scoring still use the audio clock directly.
+    g.smoothTiming = settings.smoothTiming !== false;
+    if (!g.smoothTiming) {
+      g.visualTime = t;
+    } else if (g.visualTime == null) {
+      g.visualTime = t;
+    } else {
+      let v = g.visualTime + dtMs;
+      const err = t - v;
+      if (Math.abs(err) > 80) v = t;
+      else v += err * Math.min(1, dtMs / 80);
+      g.visualTime = v;
+    }
+
+    // Smoothed HUD values and column lighting (native NumberDisplay / HealthBar / ColumnLighting).
+    g.displayScore = approach(g.displayScore, g.score, dtMs, 90);
+    g.displayAccuracy = approach(g.displayAccuracy, g.accuracy, dtMs, 90);
+    g.displayHealth = approach(g.displayHealth, g.health, dtMs, 30);
     for (let i = 0; i < laneCount; i++) {
+      const active = heldKeys.has(bindings[i]) || activeHolds[i].length > 0;
+      const target = active ? 1 : 0;
+      g.laneLight[i] += (target - g.laneLight[i]) * Math.min(1, dtMs / (active ? 2 : 60));
+      if (active && g.laneLight[i] > 0.999) g.laneLight[i] = 1;
+      if (!active && g.laneLight[i] < 0.001) g.laneLight[i] = 0;
       if (g.flashes[i] > 0) g.flashes[i] = Math.max(0, g.flashes[i] - dt * 5.6);
     }
 
@@ -923,6 +1000,7 @@ const Game = (() => {
     };
     g.phase = 'results';
     stopLoop();
+    setFpsOverlayVisible(false);
     AudioEngine.stopSource();
     if (window.App && typeof App.onGameFinished === 'function') App.onGameFinished(snapshot);
   }
@@ -931,7 +1009,18 @@ const Game = (() => {
   // Input
   // ------------------------------------------------------------
 
-  function handleKeyDown(code) {
+  // Use the event's own timestamp (corrected for any handler delay) when judging so a
+  // slow frame never makes an on-time key press look late.
+  function eventSongTime(eventTs) {
+    const raw = AudioEngine.getSongTimeMs();
+    if (!Number.isFinite(eventTs) || eventTs <= 0) return raw + g.offsetMs;
+    const now = performance.now();
+    const lag = now - eventTs;
+    if (!Number.isFinite(lag) || lag <= 0 || lag > 50) return raw + g.offsetMs;
+    return raw - lag + g.offsetMs;
+  }
+
+  function handleKeyDown(code, eventTs) {
     if (!g || g.phase !== 'playing') return false;
     const lane = keyToLane.get(code);
     if (lane === undefined) return false;
@@ -940,7 +1029,7 @@ const Game = (() => {
     heldKeys.add(code);
     if (SHOW_PERF_HUD) perfClock.keys += 1;
 
-    const t = AudioEngine.getSongTimeMs() + g.offsetMs;
+    const t = eventSongTime(eventTs);
     g.playTime = t;
     processMisses(t);
 
@@ -968,7 +1057,7 @@ const Game = (() => {
     return true;
   }
 
-  function handleKeyUp(code) {
+  function handleKeyUp(code, eventTs) {
     const lane = keyToLane.get(code);
     if (lane === undefined) return;
     heldKeys.delete(code);
@@ -976,7 +1065,7 @@ const Game = (() => {
 
     const holds = activeHolds[lane];
     if (!holds.length) return;
-    const t = AudioEngine.getSongTimeMs() + g.offsetMs;
+    const t = eventSongTime(eventTs);
     for (let i = holds.length - 1; i >= 0; i--) {
       const n = holds[i];
       if (!n || n.status !== 1) continue;
@@ -1157,11 +1246,9 @@ const Game = (() => {
   }
 
   function laneGlowStrength(i) {
-    const physically = heldKeys.has(bindings[i]);
-    const holding = activeHolds[i].length > 0;
-    const active = physically || holding;
+    const light = g.laneLight ? g.laneLight[i] : 0;
     const flash = g.flashes[i] || 0;
-    return (active ? 0.8 : 0) + flash * (active ? 0.4 : 0.9);
+    return light * 0.8 + flash * (light > 0.5 ? 0.4 : 0.9);
   }
 
   function drawLaneGlowGpu() {
@@ -1226,7 +1313,7 @@ const Game = (() => {
   }
 
   function drawNotes() {
-    const t = g.playTime;
+    const t = g.visualTime != null ? g.visualTime : g.playTime;
     const limit = t + lookaheadMs;
     const sf = g.scrollFactor;
     // Skip notes that are already finished/missed at the front of the sorted list.
@@ -1259,7 +1346,7 @@ const Game = (() => {
   }
 
   function drawNotesGpu() {
-    const t = g.playTime;
+    const t = g.visualTime != null ? g.visualTime : g.playTime;
     const limit = t + lookaheadMs;
     const sf = g.scrollFactor;
     while (noteRenderCursor < notes.length && notes[noteRenderCursor].status >= 2) noteRenderCursor++;
@@ -1407,11 +1494,17 @@ const Game = (() => {
       const desc = Math.max(1, Math.ceil(m.actualBoundingBoxDescent !== undefined ? m.actualBoundingBoxDescent : fontSize * 0.25));
       const bw = Math.max(1, Math.ceil(m.width)) + pad * 2;
       const bh = asc + desc + pad * 2;
-      c.width = Math.max(1, Math.ceil(bw * dpr));
-      c.height = Math.max(1, Math.ceil(bh * dpr));
+      const pw = Math.max(1, Math.ceil(bw * dpr));
+      const ph = Math.max(1, Math.ceil(bh * dpr));
+      // Only resize the backing canvas when the dimensions really change: assigning
+      // canvas.width/height always reallocates it and would hitch on every hit while the
+      // score/accuracy counters are tweening.
+      if (c.width !== pw) c.width = pw;
+      if (c.height !== ph) c.height = ph;
       g = c.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, pw, ph);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, bw, bh);
       g.font = font;
       g.textAlign = 'left';
       g.textBaseline = baseline;
@@ -1439,10 +1532,12 @@ const Game = (() => {
 
   function drawHUD() {
     const W = viewW, H = viewH;
+    const shownScore = String(Math.ceil(g.displayScore)).padStart(7, '0');
+    const shownAcc = (g.displayAccuracy == null ? g.accuracy : g.displayAccuracy).toFixed(2);
     if (perfFix('text')) {
-      drawTextSprite('hud-score', String(g.score).padStart(7, '0'), 22, 40, '600 30px Inter, sans-serif', '#f4f4f4', 'left', { shadow: true });
+      drawTextSprite('hud-score', shownScore, 22, 40, '600 30px Inter, sans-serif', '#f4f4f4', 'left', { shadow: true });
       drawTextSprite('hud-rating', g.rating != null ? formatRating(g.rating) : '—', 22, 67, '500 20px Inter, sans-serif', '#e4e4e4', 'left', { shadow: true });
-      drawTextSprite('hud-acc', `${gradeLetter(g.accuracy)} ${g.accuracy.toFixed(2)}%`, W - 22, 40, '600 28px Inter, sans-serif', '#f4f4f4', 'right', { shadow: true });
+      drawTextSprite('hud-acc', `${gradeLetter(g.accuracy)} ${shownAcc}%`, W - 22, 40, '600 28px Inter, sans-serif', '#f4f4f4', 'right', { shadow: true });
       drawTextSprite('hud-kps', String(getKps()), W - 22, 67, '500 20px Inter, sans-serif', '#e4e4e4', 'right', { shadow: true });
       drawTextSprite('hud-elapsed', formatTime(Math.max(0, g.rawTime)), 22, H - 14, '500 18px Inter, sans-serif', 'rgba(242, 242, 242, 0.94)', 'left', { shadow: true });
       drawTextSprite('hud-remaining', `-${formatTime(Math.max(0, g.endRawMs - Math.max(0, g.rawTime)))}`, W - 22, H - 14, '500 18px Inter, sans-serif', 'rgba(242, 242, 242, 0.94)', 'right', { shadow: true });
@@ -1454,14 +1549,14 @@ const Game = (() => {
     // Top-left: score + map rating
     ctx.textAlign = 'left';
     ctx.font = '600 30px Inter, sans-serif';
-    hudText(String(g.score).padStart(7, '0'), 22, 40, '#f4f4f4');
+    hudText(shownScore, 22, 40, '#f4f4f4');
     ctx.font = '500 20px Inter, sans-serif';
     hudText(g.rating != null ? formatRating(g.rating) : '—', 22, 67, '#e4e4e4');
 
     // Top-right: accuracy with grade + KPS
     ctx.textAlign = 'right';
     ctx.font = '600 28px Inter, sans-serif';
-    hudText(`${gradeLetter(g.accuracy)} ${g.accuracy.toFixed(2)}%`, W - 22, 40, '#f4f4f4');
+    hudText(`${gradeLetter(g.accuracy)} ${shownAcc}%`, W - 22, 40, '#f4f4f4');
     ctx.font = '500 20px Inter, sans-serif';
     hudText(String(getKps()), W - 22, 67, '#e4e4e4');
 
@@ -1484,16 +1579,14 @@ const Game = (() => {
     rr(barX, top, 7, height, 3.5);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.17)';
     ctx.fill();
-    const pct = clamp(g.health / 100, 0, 1);
+    const pct = clamp((g.displayHealth == null ? g.health : g.displayHealth) / 100, 0, 1);
     const fh = Math.max(5, height * pct);
     const fy = bottom - fh;
-    const hKey = fy.toFixed(1);
-    if (!healthGrad || healthGradKey !== hKey) {
-      healthGrad = ctx.createLinearGradient(0, fy, 0, bottom);
+    if (!healthGrad) {
+      healthGrad = ctx.createLinearGradient(0, top, 0, bottom);
       healthGrad.addColorStop(0, '#22d3ee');
       healthGrad.addColorStop(0.55, '#4b8bf5');
       healthGrad.addColorStop(1, '#9a5cff');
-      healthGradKey = hKey;
     }
     rr(barX, fy, 7, fh, 3.5);
     ctx.fillStyle = healthGrad;
@@ -1518,9 +1611,11 @@ const Game = (() => {
     if (g.combo <= 0) return;
     const now = performance.now();
     const age = Math.max(0, now - g.comboPopAt) / 1000;
-    const scale = 1 + 0.09 * Math.max(0, 1 - age / 0.1);
+    const popP = Math.min(1, age / 0.24);
+    const settle = Math.pow(2, -10 * popP); // native EaseOutExpo settle
+    const scale = 1 + 0.1 * settle;
     const size = clamp(viewW * 0.044, 38, 62);
-    const cy = viewH * 0.5 - 44;
+    const cy = viewH * 0.5 - 44 - 6 * settle;
     if (perfFix('text')) {
       ctx.save();
       ctx.translate(viewW / 2, cy);
@@ -1555,10 +1650,16 @@ const Game = (() => {
     if (age > dur) return;
     const p = age / dur;
     const alpha = p < 0.62 ? 1 : Math.max(0, 1 - (p - 0.62) / 0.38);
+    const popP = Math.min(1, age / 0.18);
+    const settle = Math.pow(2, -10 * popP);
+    const scale = 1 + 0.16 * settle;
     const meta = JUDGEMENTS[lj.key];
-    const y = hitLineY - 122;
+    const y = hitLineY - 122 - 6 * settle;
     ctx.save();
     ctx.globalAlpha = alpha;
+    ctx.translate(viewW / 2, y);
+    ctx.scale(scale, scale);
+    ctx.translate(-viewW / 2, -y);
     ctx.font = '700 11px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1675,6 +1776,12 @@ const Game = (() => {
       phase: g.phase,
       rawTime: g.rawTime,
       playTime: g.playTime,
+      visualTime: g.visualTime,
+      smoothTiming: g.smoothTiming !== false,
+      audioLatencyMs: AudioEngine.getLatencyMs(),
+      displayScore: g.displayScore,
+      displayAccuracy: g.displayAccuracy,
+      displayHealth: g.displayHealth,
       combo: g.combo,
       maxCombo: g.maxCombo,
       score: g.score,
