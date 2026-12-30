@@ -851,6 +851,8 @@ const App = (() => {
     if (!entry || !chart) {
       setText('ms-title', 'No map selected');
       setText('ms-diff', '—');
+      const diffEl = $('#ms-diff');
+      if (diffEl) diffEl.style.color = '';
       $('#ms-meta').innerHTML = '';
       return;
     }
@@ -860,6 +862,8 @@ const App = (() => {
     const nps = lengthMs > 0 ? chart.notes / (lengthMs / 1000) : 0;
     setText('ms-title', `${entry.artist} - ${entry.title}`);
     setText('ms-diff', `[${chart.diffName}]`);
+    const diffEl = $('#ms-diff');
+    if (diffEl) diffEl.style.color = ratingColor(chart.rating);
     $('#ms-meta').innerHTML = [
       `Mode: <b>${modeLabel(chart.laneCount)}</b>`,
       `Length: <b>${formatDuration(lengthMs)}</b>`,
@@ -1076,16 +1080,18 @@ const App = (() => {
   // Difficulty pane (slides in from the right over the mapset list)
   // ------------------------------------------------------------
 
+  // Native Quaver ColorHelper.DifficultyToColor tiers.
   function ratingColor(rating) {
-    if (rating == null || !Number.isFinite(Number(rating))) return '#b9b9b9';
+    if (rating == null || !Number.isFinite(Number(rating))) return '#B7B7B7';
     const r = Number(rating);
-    if (r < 5) return '#4fc3f7';
-    if (r < 10) return '#7bd88f';
-    if (r < 15) return '#ffd54f';
-    if (r < 20) return '#ff9f43';
-    if (r < 25) return '#ff7b7b';
-    if (r < 30) return '#ba7cff';
-    return '#ff6bd6';
+    if (r < 1) return '#D1FFFA';
+    if (r < 2.5) return '#5EFF75';
+    if (r < 10) return '#5EC4FF';
+    if (r < 20) return '#F5B25B';
+    if (r < 30) return '#F9645D';
+    if (r < 40) return '#D761EB';
+    if (r < 50) return '#7B61EB';
+    return '#B7B7B7';
   }
 
   function chartRowHtml(entry, c, index) {
@@ -1098,10 +1104,13 @@ const App = (() => {
     const lnPct = c.notes > 0 ? Math.round((c.lns / c.notes) * 100) : 0;
     const nps = lengthMs > 0 ? c.notes / (lengthMs / 1000) : 0;
     const ratingText = c.rating == null ? '—' : formatRating(c.rating);
-    return `<button type="button" class="diff-row${selected ? ' selected' : ''}" data-chart-index="${index}" style="--i:${Math.min(index, 12)}" role="option" aria-selected="${selected ? 'true' : 'false'}">
+    const color = ratingColor(c.rating);
+    const barPct = c.rating == null ? 0 : clamp(Number(c.rating) / 50, 0, 1) * 100;
+    return `<button type="button" class="diff-row${selected ? ' selected' : ''}" data-chart-index="${index}" style="--i:${Math.min(index, 12)};--diff-color:${color}" role="option" aria-selected="${selected ? 'true' : 'false'}">
       <span class="diff-row-grade">${gradeSrc ? `<img src="${gradeSrc}" alt="${escapeHtml(best.grade || '')}" onerror="this.style.visibility='hidden'">` : '<span class="none"></span>'}</span>
       <span class="diff-row-main">
-        <span class="diff-row-name"><span class="diff-rating" style="color:${ratingColor(c.rating)}">${ratingText}</span>${escapeHtml(c.diffName)}</span>
+        <span class="diff-row-name"><span class="diff-rating">${ratingText}</span>${escapeHtml(c.diffName)}</span>
+        <span class="diff-row-bar" aria-hidden="true"><i class="diff-row-bar-fill" style="--diff-pct:${barPct.toFixed(2)}%"></i></span>
         <span class="diff-row-sub">
           <span>By: <b>${escapeHtml(c.creator || entry.creator || '—')}</b></span>
           <span><b>${formatNumber(c.notes)}</b> notes</span>
